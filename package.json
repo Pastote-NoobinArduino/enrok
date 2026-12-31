@@ -38,6 +38,7 @@
     ],
     "win": {
       "icon": "build/icon.ico",
+      "artifactName": "${productName}-${version}-win-${arch}.${ext}",
       "target": [
         {
           "target": "nsis",
@@ -60,9 +61,6 @@
       "createStartMenuShortcut": true,
       "shortcutName": "Gambitly",
       "artifactName": "${productName}-Setup-${version}.${ext}"
-    },
-    "zip": {
-      "artifactName": "${productName}-${version}-win-x64.${ext}"
     }
   },
   "keywords": [],
