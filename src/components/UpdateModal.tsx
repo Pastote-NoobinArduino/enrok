@@ -252,8 +252,13 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
                 {t.availableTitle(updateState.latestVersion ?? '')}
               </div>
               {updateState.releaseNotes && (
-                <div className="max-h-32 overflow-y-auto rounded-xl bg-slate-950/70 border border-white/8 p-3 text-xs text-slate-300 whitespace-pre-wrap">
-                  {updateState.releaseNotes}
+                <div className="space-y-1">
+                  <div className="text-[11px] font-extrabold uppercase tracking-wider text-indigo-300">
+                    {t.whatsNewLabel}
+                  </div>
+                  <div className="max-h-40 overflow-y-auto rounded-xl bg-slate-950/75 border border-white/8 p-3 text-xs text-slate-200 whitespace-pre-wrap leading-relaxed">
+                    {updateState.releaseNotes}
+                  </div>
                 </div>
               )}
               <button
@@ -294,6 +299,16 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
                 {t.downloadedTitle(updateState.latestVersion ?? '')}
               </div>
               <p className="text-xs text-slate-300">{t.downloadedBody}</p>
+              {updateState.releaseNotes && (
+                <div className="space-y-1">
+                  <div className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-300">
+                    {t.whatsNewLabel}
+                  </div>
+                  <div className="max-h-36 overflow-y-auto rounded-xl bg-slate-950/75 border border-white/8 p-3 text-xs text-slate-200 whitespace-pre-wrap leading-relaxed">
+                    {updateState.releaseNotes}
+                  </div>
+                </div>
+              )}
               <button
                 type="button"
                 onClick={onInstallNow}

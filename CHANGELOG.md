@@ -1,0 +1,36 @@
+# Changelog
+
+All notable changes to **Gambitly** are documented in this file.
+
+## [1.0.4] - 2026-12-31
+
+### Fixed
+- **Move feedback badges (`✓` / `✕` / `!`):** Moved feedback badges into a dedicated top overlay layer (`z-[35]`) neatly inset inside each square corner so they are never clipped by neighboring squares or board edges (including outer files like `h`).
+
+### Improved
+- **More translucent tactical & hint arrows:** Switched board arrows to a uniform `56%` translucent SVG group (`opacity="0.56"`), eliminating dark overlap seams between arrow shafts and arrowheads while keeping pieces and squares crisp underneath.
+
+---
+
+## [1.0.3] - 2026-12-31
+
+### Added
+- **Full Bilingual Support (`EN | ES`):** Added a 1-click **`ES | EN`** language switcher in the top bar and Preferences, translating the entire interface, all 10 built-in opening courses, units, lessons, variation summaries, coaching notes, Stockfish panel, PGN Studio, and Updates dialog live without losing training progress.
+- **English Documentation:** Rewrote `README.md` in English for international users and contributors.
+
+### Improved
+- **Auto-aligning notation:** Switching language automatically aligns algebraic notation (`Nf3` ↔ `Cf3`) unless Figurine notation (`♞f3`) is selected.
+- **Release pipeline reliability:** Pre-create GitHub Releases in GitHub Actions prior to `electron-builder` upload to avoid duplicate release races.
+
+---
+
+## [1.0.2] - 2026-12-31
+
+### Added
+- **In-App Auto-Updater:** Added **Check for updates (`↻`)** button in the top bar, Settings, and Help menu powered by `electron-updater` and GitHub Releases (`Gambitly-Setup-x.x.x.exe` + `latest.yml`).
+- **Move Replay Navigation (`←` / `→`):** Added full backward/forward step controls (`⏮ ◀ ▶ ⏭`, `Home`/`End`, keyboard arrows, clickable move chips, and **Replay (`R`)** button) across Learn, Drill, SRS, Explorer, and Sparring modes so you can inspect or rewatch your opponent's move anytime without auto-advance hijacking the board.
+- **Smooth Piece Animations:** Implemented 60fps FLIP piece glide animations with subtle elevation shadow, simultaneous castling movement, and smooth capture fade-outs.
+
+### Improved
+- **Beginner-First Progressive Curriculum:** Restructured **Vienna Opening** (starting with short 4–6 move fundamentals: `2.Nc3` knight out and punishing the Vienna Gambit Accepted `3.f4 exf4 4.e5!`) and **Caro-Kann Defense** (starting with 4 short core replies before deep mainlines).
+- **Duolingo Path Launch UX:** Clicking the active circular Play (`▶`) node or floating start pill now launches the lesson immediately, with inline Learn/Drill quick buttons beneath the selected node.

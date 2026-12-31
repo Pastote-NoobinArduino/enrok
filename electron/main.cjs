@@ -171,6 +171,42 @@ async function checkUpdatesViaGitHubApi(repoCfg) {
   };
 }
 
+function stripHtmlToPlainNotes(raw) {
+  if (!raw) return '';
+  return String(raw)
+    .replace(/<h[1-6][^>]*>(.*?)<\/h[1-6]>/gi, '\n$1\n')
+    .replace(/<li[^>]*>/gi, '• ')
+    .replace(/<\/li>/gi, '\n')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/p>/gi, '\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+function formatReleaseNotes(notes) {
+  if (!notes) return '';
+  if (typeof notes === 'string') {
+    return stripHtmlToPlainNotes(notes);
+  }
+  if (Array.isArray(notes)) {
+    return notes
+      .map((entry) => {
+        const heading = entry?.version ? `v${String(entry.version).replace(/^v/i, '')}:` : '';
+        const text = stripHtmlToPlainNotes(entry?.note || '');
+        return [heading, text].filter(Boolean).join('\n');
+      })
+      .filter(Boolean)
+      .join('\n\n');
+  }
+  return '';
+}
+
 function setupAutoUpdater() {
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = true;
@@ -186,7 +222,7 @@ function setupAutoUpdater() {
       status: 'available',
       currentVersion: cfg.version,
       latestVersion: info.version,
-      releaseNotes: typeof info.releaseNotes === 'string' ? info.releaseNotes : '',
+      releaseNotes: formatReleaseNotes(info.releaseNotes),
       releaseUrl: cfg.releasesUrl,
       canAutoInstall: true,
     });
@@ -220,6 +256,7 @@ function setupAutoUpdater() {
       status: 'downloaded',
       currentVersion: cfg.version,
       latestVersion: info.version,
+      releaseNotes: formatReleaseNotes(info.releaseNotes),
       canAutoInstall: true,
     });
   });
