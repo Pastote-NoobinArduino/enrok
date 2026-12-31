@@ -1,0 +1,18 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+dist-electron/
+*.tsbuildinfo
+
+# Logs & temporary scratch files
+npm-debug.log*
+*.log
+scratch_*
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
