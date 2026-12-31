@@ -81,11 +81,11 @@ const BOARD_THEMES: Record<
 };
 
 const ARROW_STYLES: Record<ArrowColor, string> = {
-  green: 'rgba(16, 185, 129, 0.88)',
-  amber: 'rgba(245, 158, 11, 0.88)',
-  red: 'rgba(239, 68, 68, 0.86)',
-  blue: 'rgba(56, 189, 248, 0.88)',
-  purple: 'rgba(168, 85, 247, 0.88)',
+  green: '#10B981',
+  amber: '#F59E0B',
+  red: '#EF4444',
+  blue: '#38BDF8',
+  purple: '#A855F7',
 };
 
 const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
@@ -656,29 +656,6 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                   </div>
                 )}
 
-                {/* Feedback badge (✓ / ✕ / !) on move destination */}
-                {badge && badge.square === square && (
-                  <div
-                    className={`absolute -top-1 -right-1 z-40 w-6 h-6 rounded-full flex items-center justify-center text-xs font-extrabold text-white shadow-lg ring-2 ring-[#0B0F19] animate-badge-pop pointer-events-none ${
-                      badge.kind === 'correct'
-                        ? 'bg-emerald-500'
-                        : badge.kind === 'wrong'
-                          ? 'bg-rose-500'
-                          : badge.kind === 'hint'
-                            ? 'bg-amber-500'
-                            : 'bg-indigo-500'
-                    }`}
-                  >
-                    {badge.kind === 'correct'
-                      ? '✓'
-                      : badge.kind === 'wrong'
-                        ? '✕'
-                        : badge.kind === 'hint'
-                          ? '!'
-                          : '★'}
-                  </div>
-                )}
-
                 {/* Board coordinates */}
                 {showRankLabel && (
                   <span
@@ -701,7 +678,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
           })
         )}
 
-        {/* SVG Tactical & Engine Arrows Overlay */}
+        {/* SVG Tactical & Engine Arrows Overlay (uniform translucency with zero seam overlap) */}
         {combinedArrows.length > 0 && (
           <svg
             viewBox="0 0 800 800"
@@ -714,7 +691,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                   id={`arrowhead-${col}`}
                   markerWidth="4.2"
                   markerHeight="4.2"
-                  refX="2.7"
+                  refX="2.5"
                   refY="2.1"
                   orient="auto"
                 >
@@ -722,36 +699,79 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                 </marker>
               ))}
             </defs>
-            {combinedArrows.map((arrow, idx) => {
-              const from = squareToCoords(arrow.from, orientation);
-              const to = squareToCoords(arrow.to, orientation);
-              const dx = to.x - from.x;
-              const dy = to.y - from.y;
-              const dist = Math.hypot(dx, dy);
-              if (dist < 1) return null;
-              const startOffset = 18;
-              const endOffset = 22;
-              const x1 = from.x + (dx / dist) * startOffset;
-              const y1 = from.y + (dy / dist) * startOffset;
-              const x2 = to.x - (dx / dist) * endOffset;
-              const y2 = to.y - (dy / dist) * endOffset;
-              const colorKey: ArrowColor = arrow.color ?? 'green';
-              return (
-                <line
-                  key={`${arrow.from}-${arrow.to}-${idx}`}
-                  x1={x1}
-                  y1={y1}
-                  x2={x2}
-                  y2={y2}
-                  stroke={ARROW_STYLES[colorKey]}
-                  strokeWidth="15"
-                  strokeLinecap="round"
-                  markerEnd={`url(#arrowhead-${colorKey})`}
-                />
-              );
-            })}
+            <g opacity="0.56">
+              {combinedArrows.map((arrow, idx) => {
+                const from = squareToCoords(arrow.from, orientation);
+                const to = squareToCoords(arrow.to, orientation);
+                const dx = to.x - from.x;
+                const dy = to.y - from.y;
+                const dist = Math.hypot(dx, dy);
+                if (dist < 1) return null;
+                const startOffset = 18;
+                const endOffset = 26;
+                const x1 = from.x + (dx / dist) * startOffset;
+                const y1 = from.y + (dy / dist) * startOffset;
+                const x2 = to.x - (dx / dist) * endOffset;
+                const y2 = to.y - (dy / dist) * endOffset;
+                const colorKey: ArrowColor = arrow.color ?? 'green';
+                return (
+                  <line
+                    key={`${arrow.from}-${arrow.to}-${idx}`}
+                    x1={x1}
+                    y1={y1}
+                    x2={x2}
+                    y2={y2}
+                    stroke={ARROW_STYLES[colorKey]}
+                    strokeWidth="15"
+                    strokeLinecap="round"
+                    markerEnd={`url(#arrowhead-${colorKey})`}
+                  />
+                );
+              })}
+            </g>
           </svg>
         )}
+
+        {/* Dedicated Top-Layer Feedback Badge (✓ / ✕ / !) — never clipped by adjacent squares or board edges */}
+        {badge && (() => {
+          const { col, row } = squareToGrid(badge.square, orientation);
+          if (col < 0 || col > 7 || row < 0 || row > 7) return null;
+          return (
+            <div className="absolute inset-0 pointer-events-none z-[35]">
+              <div
+                style={{
+                  left: `${col * 12.5}%`,
+                  top: `${row * 12.5}%`,
+                  width: '12.5%',
+                  height: '12.5%',
+                }}
+                className="absolute"
+              >
+                <div
+                  key={`${badge.square}-${badge.kind}`}
+                  data-feedback-badge={badge.kind}
+                  className={`absolute top-0.5 right-0.5 w-5 h-5 sm:w-6 sm:h-6 rounded-full flex items-center justify-center text-[11px] sm:text-xs font-extrabold text-white shadow-lg ring-2 ring-[#0B0F19] animate-badge-pop ${
+                    badge.kind === 'correct'
+                      ? 'bg-emerald-500'
+                      : badge.kind === 'wrong'
+                        ? 'bg-rose-500'
+                        : badge.kind === 'hint'
+                          ? 'bg-amber-500'
+                          : 'bg-indigo-500'
+                  }`}
+                >
+                  {badge.kind === 'correct'
+                    ? '✓'
+                    : badge.kind === 'wrong'
+                      ? '✕'
+                      : badge.kind === 'hint'
+                        ? '!'
+                        : '★'}
+                </div>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Pawn Promotion Picker */}
         {pendingPromotion && (
