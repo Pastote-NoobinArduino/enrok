@@ -7,6 +7,8 @@ import {
   UserProgress,
   UserSettings,
 } from './types/chess';
+import { localizeCourse } from './utils/courseLocalization';
+import { getText } from './utils/i18n';
 import { getAllCourseLines } from './utils/moveTree';
 import { soundEngine } from './utils/sounds';
 import {
@@ -35,11 +37,11 @@ type ScreenState =
   | { view: 'course'; courseId: string }
   | {
       view: 'train';
-      course: Course;
-      lesson?: Lesson;
+      courseId: string;
+      lessonId?: string;
       mode: TrainingMode;
-      queue: SessionQueueItem[];
-      title: string;
+      queueIds: Array<{ courseId: string; lessonId: string; lineId: string }>;
+      sessionKind: 'lesson' | 'marathon' | 'explorer' | 'srs';
       sessionKey: number;
     };
 
@@ -53,7 +55,16 @@ export const App: React.FC = () => {
     exportCourseId?: string;
   }>({ open: false, tab: 'import' });
   const [updateModalOpen, setUpdateModalOpen] = useState(false);
-  const updater = useGambitlyUpdater();
+
+  const lang = progress.settings.language;
+  const t = getText(lang);
+  const updater = useGambitlyUpdater(lang);
+
+  // Sync <html lang> and page title when language switches
+  useEffect(() => {
+    document.documentElement.lang = lang;
+    document.title = t.appTitle;
+  }, [lang, t.appTitle]);
 
   useEffect(() => {
     const onOpenUpdates = () => {
@@ -65,8 +76,8 @@ export const App: React.FC = () => {
   }, [updater.checkNow]);
 
   const allCourses = useMemo(
-    () => [...BUILTIN_COURSES, ...customCourses],
-    [customCourses]
+    () => [...BUILTIN_COURSES, ...customCourses].map((c) => localizeCourse(c, lang)),
+    [customCourses, lang]
   );
 
   // Persist progress & sync sound setting
@@ -108,55 +119,49 @@ export const App: React.FC = () => {
   };
 
   const startLesson = (course: Course, lesson: Lesson, mode: 'learn' | 'drill') => {
-    const queue: SessionQueueItem[] = lesson.lines.map((line) => ({
-      courseId: course.id,
-      lessonId: lesson.id,
-      line,
-      color: course.color,
-    }));
     setScreen({
       view: 'train',
-      course,
-      lesson,
+      courseId: course.id,
+      lessonId: lesson.id,
       mode,
-      queue,
-      title: `${course.title} · ${lesson.title}`,
+      queueIds: lesson.lines.map((line) => ({
+        courseId: course.id,
+        lessonId: lesson.id,
+        lineId: line.id,
+      })),
+      sessionKind: 'lesson',
       sessionKey: Date.now(),
     });
   };
 
   const startFullCourseDrill = (course: Course) => {
     const allLines = getAllCourseLines(course);
-    const queue: SessionQueueItem[] = allLines.map(({ lessonId, line }) => ({
-      courseId: course.id,
-      lessonId,
-      line,
-      color: course.color,
-    }));
     setScreen({
       view: 'train',
-      course,
+      courseId: course.id,
       mode: 'drill',
-      queue,
-      title: `${course.title} — Maratón de Todas las Variantes`,
+      queueIds: allLines.map(({ lessonId, line }) => ({
+        courseId: course.id,
+        lessonId,
+        lineId: line.id,
+      })),
+      sessionKind: 'marathon',
       sessionKey: Date.now(),
     });
   };
 
   const openExplorer = (course: Course) => {
     const allLines = getAllCourseLines(course);
-    const queue: SessionQueueItem[] = allLines.map(({ lessonId, line }) => ({
-      courseId: course.id,
-      lessonId,
-      line,
-      color: course.color,
-    }));
     setScreen({
       view: 'train',
-      course,
+      courseId: course.id,
       mode: 'explorer',
-      queue,
-      title: `${course.title} — Explorador y Stockfish`,
+      queueIds: allLines.map(({ lessonId, line }) => ({
+        courseId: course.id,
+        lessonId,
+        lineId: line.id,
+      })),
+      sessionKind: 'explorer',
       sessionKey: Date.now(),
     });
   };
@@ -164,31 +169,19 @@ export const App: React.FC = () => {
   const startSrsReview = () => {
     if (dueReviewEntries.length === 0) return;
     const batch = dueReviewEntries.slice(0, 12);
-    const queue: SessionQueueItem[] = [];
+    const queueIds = batch.map((item) => ({
+      courseId: item.course.id,
+      lessonId: item.lessonId,
+      lineId: item.lineId,
+    }));
 
-    for (const item of batch) {
-      for (const unit of item.course.units) {
-        for (const lesson of unit.lessons) {
-          const found = lesson.lines.find((l) => l.id === item.lineId);
-          if (found) {
-            queue.push({
-              courseId: item.course.id,
-              lessonId: lesson.id,
-              line: found,
-              color: item.course.color,
-            });
-          }
-        }
-      }
-    }
-
-    if (queue.length === 0) return;
+    if (queueIds.length === 0) return;
     setScreen({
       view: 'train',
-      course: batch[0].course,
+      courseId: batch[0].course.id,
       mode: 'srs',
-      queue,
-      title: `Repaso Inteligente SRS (${queue.length} variantes)`,
+      queueIds,
+      sessionKind: 'srs',
       sessionKey: Date.now(),
     });
   };
@@ -223,15 +216,63 @@ export const App: React.FC = () => {
       ? allCourses.find((c) => c.id === screen.courseId) ?? allCourses[0]
       : null;
 
-  // Next lesson resolver for victory CTA
+  // Dynamically resolve localized training course, lesson, queue & title (so ES<->EN updates live!)
+  const resolvedTraining = useMemo(() => {
+    if (screen.view !== 'train') return null;
+    const course = allCourses.find((c) => c.id === screen.courseId) ?? allCourses[0];
+    if (!course) return null;
+
+    let lesson: Lesson | undefined;
+    if (screen.lessonId) {
+      for (const u of course.units) {
+        const found = u.lessons.find((l) => l.id === screen.lessonId);
+        if (found) {
+          lesson = found;
+          break;
+        }
+      }
+    }
+
+    const queue: SessionQueueItem[] = [];
+    for (const q of screen.queueIds) {
+      const qCourse = allCourses.find((c) => c.id === q.courseId) ?? course;
+      for (const u of qCourse.units) {
+        for (const l of u.lessons) {
+          const foundLine = l.lines.find((ln) => ln.id === q.lineId);
+          if (foundLine) {
+            queue.push({
+              courseId: qCourse.id,
+              lessonId: l.id,
+              line: foundLine,
+              color: qCourse.color,
+            });
+          }
+        }
+      }
+    }
+
+    let title = course.title;
+    if (screen.sessionKind === 'lesson' && lesson) {
+      title = `${course.title} · ${lesson.title}`;
+    } else if (screen.sessionKind === 'marathon') {
+      title = t.training.marathonSessionTitle(course.title);
+    } else if (screen.sessionKind === 'explorer') {
+      title = t.training.explorerSessionTitle(course.title);
+    } else if (screen.sessionKind === 'srs') {
+      title = t.training.srsSessionTitle(queue.length);
+    }
+
+    return { course, lesson, queue, title };
+  }, [screen, allCourses, t.training]);
+
   const nextLessonHandler = useMemo(() => {
-    if (screen.view !== 'train' || !screen.lesson) return undefined;
-    const flat = screen.course.units.flatMap((u) => u.lessons);
-    const idx = flat.findIndex((l) => l.id === screen.lesson?.id);
+    if (!resolvedTraining?.lesson) return undefined;
+    const flat = resolvedTraining.course.units.flatMap((u) => u.lessons);
+    const idx = flat.findIndex((l) => l.id === resolvedTraining.lesson?.id);
     if (idx < 0 || idx + 1 >= flat.length) return undefined;
     const nextLesson = flat[idx + 1];
-    return () => startLesson(screen.course, nextLesson, 'learn');
-  }, [screen]);
+    return () => startLesson(resolvedTraining.course, nextLesson, 'learn');
+  }, [resolvedTraining]);
 
   return (
     <div className="min-h-screen bg-[#0B0F19] text-slate-100 flex flex-col">
@@ -291,20 +332,20 @@ export const App: React.FC = () => {
           />
         )}
 
-        {screen.view === 'train' && (
+        {screen.view === 'train' && resolvedTraining && (
           <TrainingSessionView
             key={screen.sessionKey}
-            course={screen.course}
-            lesson={screen.lesson}
+            course={resolvedTraining.course}
+            lesson={resolvedTraining.lesson}
             initialMode={screen.mode}
-            initialQueue={screen.queue}
-            sessionTitle={screen.title}
+            initialQueue={resolvedTraining.queue}
+            sessionTitle={resolvedTraining.title}
             progress={progress}
             onExit={() =>
               setScreen(
                 screen.mode === 'srs'
                   ? { view: 'dashboard' }
-                  : { view: 'course', courseId: screen.course.id }
+                  : { view: 'course', courseId: resolvedTraining.course.id }
               )
             }
             onSwitchMode={(newMode) =>
@@ -323,6 +364,7 @@ export const App: React.FC = () => {
         initialTab={pgnModal.tab}
         initialExportCourseId={pgnModal.exportCourseId}
         courses={allCourses}
+        language={lang}
         onClose={() => setPgnModal((prev) => ({ ...prev, open: false }))}
         onImportCourse={handleImportCourse}
       />
@@ -330,6 +372,7 @@ export const App: React.FC = () => {
       <UpdateModal
         open={updateModalOpen}
         onClose={() => setUpdateModalOpen(false)}
+        language={lang}
         updateState={updater.updateState}
         appInfo={updater.appInfo}
         onCheckNow={updater.checkNow}

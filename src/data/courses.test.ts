@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Chess } from 'chess.js';
 import { BUILTIN_COURSES } from './courses';
+import { localizeCourse } from '../utils/courseLocalization';
 import { exportCourseToPgn, importPgnToCourse } from '../utils/pgnParser';
 import { buildMoveTree } from '../utils/moveTree';
 
@@ -82,5 +83,26 @@ describe('Opening courses integrity', () => {
     );
     expect(reimported.totalLines).toBe(originalLineCount);
     expect(reimported.warnings).toHaveLength(0);
+  });
+
+  it('localizes all built-in courses to English while keeping every ID and SAN move intact', () => {
+    for (const course of BUILTIN_COURSES) {
+      const en = localizeCourse(course, 'en');
+      expect(en.id).toBe(course.id);
+      expect(en.title).not.toBe(course.title);
+      expect(en.units.length).toBe(course.units.length);
+      en.units.forEach((u, ui) => {
+        expect(u.id).toBe(course.units[ui].id);
+        expect(u.title).not.toBe(course.units[ui].title);
+        u.lessons.forEach((l, li) => {
+          expect(l.id).toBe(course.units[ui].lessons[li].id);
+          l.lines.forEach((ln, lni) => {
+            const origLine = course.units[ui].lessons[li].lines[lni];
+            expect(ln.id).toBe(origLine.id);
+            expect(ln.moves.map((m) => m.san)).toEqual(origLine.moves.map((m) => m.san));
+          });
+        });
+      });
+    }
   });
 });

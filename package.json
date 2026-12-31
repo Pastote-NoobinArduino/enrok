@@ -1,7 +1,7 @@
 {
   "name": "gambitly",
-  "version": "1.0.2",
-  "description": "Entrenador intensivo de aperturas de ajedrez estilo Chessly + Duolingo con Stockfish WASM",
+  "version": "1.0.3",
+  "description": "Chessly + Duolingo style chess opening trainer with Stockfish WASM, PGN studies, EN/ES UI, and auto-updates",
   "author": "",
   "main": "electron/main.cjs",
   "scripts": {

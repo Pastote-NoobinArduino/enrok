@@ -432,14 +432,13 @@ function createWindow() {
 
             let lessonLaunchOk = false;
             const viennaBtn = Array.from(document.querySelectorAll('button')).find((b) =>
-              b.textContent?.includes('Entrenar Apertura Vienesa')
+              b.textContent?.includes('Entrenar Apertura Vienesa') ||
+              b.textContent?.includes('Train Vienna Opening')
             );
             if (viennaBtn) {
               viennaBtn.click();
               await new Promise((r) => setTimeout(r, 250));
-              const playNode = Array.from(document.querySelectorAll('button')).find((b) =>
-                b.getAttribute('title')?.includes('iniciar esta clase')
-              );
+              const playNode = document.querySelector('button[data-launch-ready="true"]');
               if (playNode) {
                 playNode.click();
                 await new Promise((r) => setTimeout(r, 300));

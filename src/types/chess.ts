@@ -87,10 +87,12 @@ export interface LessonProgress {
   stars: number;
 }
 
+export type Language = 'es' | 'en';
 export type NotationStyle = 'es' | 'en' | 'figurine';
 export type BoardThemeId = 'chessly' | 'wood' | 'emerald' | 'classic';
 
 export interface UserSettings {
+  language: Language;
   notation: NotationStyle;
   boardTheme: BoardThemeId;
   soundEnabled: boolean;

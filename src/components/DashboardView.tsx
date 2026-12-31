@@ -14,6 +14,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { Course, UserProgress } from '../types/chess';
+import { getText } from '../utils/i18n';
 import { getAllCourseLines } from '../utils/moveTree';
 import { MiniBoard } from './MiniBoard';
 
@@ -51,6 +52,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 }) => {
   const [filter, setFilter] = useState<FilterTab>('all');
   const [query, setQuery] = useState('');
+  const t = getText(progress.settings.language).dashboard;
 
   const featuredCourses = useMemo(() => courses.filter((c) => c.featured), [courses]);
 
@@ -97,16 +99,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="space-y-3 max-w-2xl">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-500/15 border border-indigo-400/30 text-indigo-300 text-xs font-bold">
               <Sparkles className="w-3.5 h-3.5" />
-              Entrenamiento intensivo estilo Chessly + Duolingo · Stockfish WASM integrado
+              {t.heroBadge}
             </div>
             <h1 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-white">
-              Domina tus aperturas jugada a jugada hasta volverlas reflejo puro.
+              {t.heroHeading}
             </h1>
             <p className="text-sm sm:text-base text-slate-300 leading-relaxed">
-              Empieza con las <strong className="text-white">variantes principales</strong>, avanza por el camino de lecciones hacia las{' '}
-              <strong className="text-white">subvariantes y celadas</strong>, importa tus propios estudios{' '}
-              <strong className="text-white">PGN</strong> y pon a prueba cualquier posición contra{' '}
-              <strong className="text-white">Stockfish</strong>.
+              {t.heroDescBefore}{' '}
+              <strong className="text-white">{t.heroDescStrong1}</strong>
+              {t.heroDescMid1}{' '}
+              <strong className="text-white">{t.heroDescStrong2}</strong>
+              {t.heroDescMid2}{' '}
+              <strong className="text-white">{t.heroDescStrong3}</strong>{' '}
+              {t.heroDescMid3}{' '}
+              <strong className="text-white">{t.heroDescStrong4}</strong>.
             </p>
             <div className="flex flex-wrap gap-2.5 pt-2">
               {dueReviewCount > 0 && (
@@ -116,7 +122,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   className="btn-3d px-5 py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-sm flex items-center gap-2 shadow-[0_4px_0_0_#b45309] cursor-pointer"
                 >
                   <RotateCcw className="w-4 h-4" />
-                  Repasar {dueReviewCount} pendientes (SRS)
+                  {t.reviewPendingBtn(dueReviewCount)}
                 </button>
               )}
               <button
@@ -125,7 +131,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 className="btn-3d px-5 py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold text-sm flex items-center gap-2 shadow-[0_4px_0_0_#3730a3] cursor-pointer"
               >
                 <Play className="w-4 h-4 fill-white" />
-                Entrenar Apertura Vienesa
+                {t.trainViennaBtn}
               </button>
               <button
                 type="button"
@@ -133,7 +139,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 className="btn-3d px-5 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-sm flex items-center gap-2 shadow-[0_4px_0_0_#047857] cursor-pointer"
               >
                 <Play className="w-4 h-4 fill-white" />
-                Entrenar Caro-Kann
+                {t.trainCaroKannBtn}
               </button>
               <button
                 type="button"
@@ -141,7 +147,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 className="px-4 py-2.5 rounded-2xl bg-white/8 hover:bg-white/14 text-slate-100 font-bold text-sm border border-white/12 flex items-center gap-2 transition cursor-pointer"
               >
                 <Upload className="w-4 h-4 text-indigo-300" />
-                Importar PGN
+                {t.importPgnBtn}
               </button>
             </div>
           </div>
@@ -153,8 +159,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <Flame className="w-5 h-5 fill-amber-400" />
               </div>
               <div>
-                <div className="text-lg font-extrabold text-white leading-none">{progress.streak} días</div>
-                <div className="text-[11px] text-slate-400 mt-0.5">Racha activa</div>
+                <div className="text-lg font-extrabold text-white leading-none">
+                  {t.streakDays(progress.streak)}
+                </div>
+                <div className="text-[11px] text-slate-400 mt-0.5">{t.activeStreak}</div>
               </div>
             </div>
             <div className="rounded-2xl bg-slate-900/70 border border-white/8 px-4 py-3 flex items-center gap-3">
@@ -165,7 +173,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <div className="text-lg font-extrabold text-white leading-none">
                   {Object.values(progress.lineProgress).filter((l) => l.mastery >= 3).length}
                 </div>
-                <div className="text-[11px] text-slate-400 mt-0.5">Variantes dominadas</div>
+                <div className="text-[11px] text-slate-400 mt-0.5">{t.masteredLines}</div>
               </div>
             </div>
             <div className="rounded-2xl bg-slate-900/70 border border-white/8 px-4 py-3 flex items-center gap-3">
@@ -174,7 +182,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
               <div>
                 <div className="text-lg font-extrabold text-white leading-none">Stockfish</div>
-                <div className="text-[11px] text-slate-400 mt-0.5">Análisis + Sparring</div>
+                <div className="text-[11px] text-slate-400 mt-0.5">{t.stockfishSubtitle}</div>
               </div>
             </div>
           </div>
@@ -187,11 +195,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div>
             <h2 className="text-lg sm:text-xl font-extrabold text-white flex items-center gap-2">
               <Star className="w-5 h-5 text-amber-400 fill-amber-400" />
-              Tus Cursos Intensivos Destacados
+              {t.featuredHeading}
             </h2>
-            <p className="text-xs text-slate-400">
-              4 unidades progresivas cada uno: Variantes Principales → Respuestas Clave → Subvariantes → Celadas
-            </p>
+            <p className="text-xs text-slate-400">{t.featuredSubheading}</p>
           </div>
         </div>
 
@@ -218,10 +224,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                             : 'bg-slate-800 text-slate-100 border border-white/15'
                         }`}
                       >
-                        {course.color === 'w' ? '♔ Blancas' : '♚ Negras'}
+                        {course.color === 'w' ? t.whiteBadge : t.blackBadge}
                       </span>
                       <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-400/25">
-                        ★ Curso Intensivo
+                        {t.intensiveBadge}
                       </span>
                       <span className="text-[11px] font-mono-chess text-slate-400">{course.eco}</span>
                     </div>
@@ -239,7 +245,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     <div className="space-y-1">
                       <div className="flex justify-between text-[11px] font-bold">
                         <span className="text-slate-300">
-                          {stats.mastered} / {stats.totalLines} variantes dominadas
+                          {t.linesMasteredLabel(stats.mastered, stats.totalLines)}
                         </span>
                         <span className="text-emerald-300">{stats.pct}%</span>
                       </div>
@@ -257,7 +263,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         onClick={() => onSelectCourse(course.id)}
                         className="btn-3d flex-1 py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-[0_3px_0_0_#3730a3] cursor-pointer"
                       >
-                        Abrir Camino de Lecciones
+                        {t.openPathBtn}
                         <ArrowRight className="w-4 h-4" />
                       </button>
                       <button
@@ -265,7 +271,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         onClick={() => onQuickDrillCourse(course.id)}
                         className="py-2.5 px-3.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-100 text-xs font-bold border border-white/10 transition cursor-pointer"
                       >
-                        Drill Rápido
+                        {t.quickDrillBtn}
                       </button>
                     </div>
                   </div>
@@ -280,12 +286,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       <section className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h2 className="text-lg sm:text-xl font-extrabold text-white">
-              Catálogo Completo de Aperturas y Repertorios
-            </h2>
-            <p className="text-xs text-slate-400">
-              Las aperturas más conocidas con Blancas y Negras, más tus propios cursos PGN
-            </p>
+            <h2 className="text-lg sm:text-xl font-extrabold text-white">{t.catalogHeading}</h2>
+            <p className="text-xs text-slate-400">{t.catalogSubheading}</p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -296,7 +298,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Buscar apertura..."
+                placeholder={t.searchPlaceholder}
                 className="pl-8 pr-3 py-1.5 rounded-xl bg-[#13192B] border border-white/10 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 w-44"
               />
             </div>
@@ -305,10 +307,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <div className="flex bg-[#13192B] p-1 rounded-xl border border-white/8">
               {(
                 [
-                  { id: 'all', label: 'Todas' },
-                  { id: 'w', label: '♔ Blancas' },
-                  { id: 'b', label: '♚ Negras' },
-                  { id: 'custom', label: 'Mis PGNs' },
+                  { id: 'all', label: t.filters.all },
+                  { id: 'w', label: t.filters.w },
+                  { id: 'b', label: t.filters.b },
+                  { id: 'custom', label: t.filters.custom },
                 ] as Array<{ id: FilterTab; label: string }>
               ).map((tab) => (
                 <button
@@ -332,19 +334,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="rounded-3xl bg-[#13192B] border border-dashed border-white/15 p-10 text-center space-y-3">
             <GitBranch className="w-10 h-10 text-indigo-400 mx-auto" />
             <h3 className="text-base font-bold text-white">
-              {filter === 'custom'
-                ? 'Aún no has importado ningún estudio PGN'
-                : 'No encontramos aperturas con ese filtro'}
+              {filter === 'custom' ? t.emptyCustomTitle : t.emptySearchTitle}
             </h3>
-            <p className="text-xs text-slate-400 max-w-md mx-auto">
-              Pega cualquier PGN con subvariantes de Lichess o Chess.com y lo convertiremos automáticamente en lecciones y drills estilo Duolingo.
-            </p>
+            <p className="text-xs text-slate-400 max-w-md mx-auto">{t.emptyDesc}</p>
             <button
               type="button"
               onClick={onOpenPgnModal}
               className="btn-3d px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-extrabold shadow-[0_3px_0_0_#3730a3] cursor-pointer"
             >
-              Importar mi primer PGN
+              {t.importFirstPgn}
             </button>
           </div>
         ) : (
@@ -369,7 +367,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                               : 'bg-slate-800 text-slate-100 border border-white/15'
                           }`}
                         >
-                          {course.color === 'w' ? 'Blancas' : 'Negras'}
+                          {course.color === 'w' ? t.whiteShort : t.blackShort}
                         </span>
                         <div className="flex items-center gap-1.5">
                           <span className="text-[10px] font-mono-chess text-slate-400">
@@ -379,11 +377,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                             <button
                               type="button"
                               onClick={() => {
-                                if (window.confirm(`¿Eliminar el curso importado "${course.title}"?`)) {
+                                if (window.confirm(t.deleteCustomConfirm(course.title))) {
                                   onDeleteCustomCourse(course.id);
                                 }
                               }}
-                              title="Eliminar curso importado"
+                              title={t.deleteCustomTitle}
                               className="p-1 rounded-md text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition cursor-pointer"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
@@ -398,8 +396,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         {course.subtitle}
                       </p>
                       <div className="text-[10px] font-semibold text-indigo-300/90 pt-0.5">
-                        {course.units.length} {course.units.length === 1 ? 'unidad' : 'unidades'} ·{' '}
-                        {stats.totalLines} {stats.totalLines === 1 ? 'variante' : 'variantes'}
+                        {t.unitsAndLines(course.units.length, stats.totalLines)}
                       </div>
                     </div>
                   </div>
@@ -417,14 +414,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         onClick={() => onSelectCourse(course.id)}
                         className="flex-1 py-2 rounded-xl bg-indigo-600/20 hover:bg-indigo-600 text-indigo-200 hover:text-white border border-indigo-500/30 text-xs font-extrabold transition cursor-pointer"
                       >
-                        Entrenar Camino
+                        {t.trainPathBtn}
                       </button>
                       <button
                         type="button"
                         onClick={() => onQuickDrillCourse(course.id)}
                         className="px-3 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-200 text-xs font-bold border border-white/8 transition cursor-pointer"
                       >
-                        Drill
+                        {t.drillShortBtn}
                       </button>
                     </div>
                   </div>

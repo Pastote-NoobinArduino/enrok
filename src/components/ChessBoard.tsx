@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Chess, Square } from 'chess.js';
-import { ArrowColor, BoardArrow, BoardThemeId, PieceColor } from '../types/chess';
+import { ArrowColor, BoardArrow, BoardThemeId, Language, PieceColor } from '../types/chess';
+import { getText } from '../utils/i18n';
 import { ChessPieceSvg } from './ChessPieces';
 
 export interface SquareBadge {
@@ -12,6 +13,7 @@ interface ChessBoardProps {
   fen: string;
   orientation: PieceColor;
   theme?: BoardThemeId;
+  language?: Language;
   interactive?: boolean;
   allowedColor?: PieceColor | 'both';
   lastMove?: { from: string; to: string } | null;
@@ -228,6 +230,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   fen,
   orientation,
   theme = 'chessly',
+  language = 'es',
   interactive = true,
   allowedColor = 'both',
   lastMove,
@@ -755,7 +758,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
           <div className="absolute inset-0 z-40 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center">
             <div className="bg-[#151C2F] border border-indigo-400/30 rounded-2xl p-4 shadow-2xl">
               <p className="text-xs font-semibold uppercase tracking-wider text-slate-300 mb-3 text-center">
-                Elige pieza de coronación
+                {getText(language).board.choosePromotion}
               </p>
               <div className="flex gap-2">
                 {(['q', 'r', 'b', 'n'] as const).map((promo) => (

@@ -45,6 +45,7 @@ import {
   getAllCourseLines,
   normalizeFenKey,
 } from '../utils/moveTree';
+import { getText } from '../utils/i18n';
 import { formatSan, getMoveNumberLabel } from '../utils/notation';
 import { soundEngine } from '../utils/sounds';
 import { stockfishEngine } from '../utils/stockfishEngine';
@@ -113,6 +114,8 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
   onNextLesson,
 }) => {
   const { settings } = progress;
+  const lang = settings.language;
+  const t = getText(lang).training;
   const [mode, setMode] = useState<TrainingMode>(initialMode);
 
   // Drill / Learn / SRS Queue state
@@ -141,9 +144,20 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
     body: string;
   }>({
     tone: 'neutral',
-    title: '¡Listo para entrenar!',
-    body: 'Juega la continuación correcta del repertorio en el tablero.',
+    title: t.readyTitle,
+    body: t.readyBody,
   });
+
+  // Sync localized line metadata when language switches mid-session without losing progress
+  useEffect(() => {
+    const map = new Map(initialQueue.map((item) => [item.line.id, item.line]));
+    setQueue((prev) =>
+      prev.map((item) => {
+        const updated = map.get(item.line.id);
+        return updated ? { ...item, line: updated } : item;
+      })
+    );
+  }, [initialQueue]);
 
   // Explorer & Sparring free board state
   const [explorerHistory, setExplorerHistory] = useState<Array<{ fen: string; san?: string; from?: string; to?: string; comment?: string }>>([
@@ -368,25 +382,25 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
     if (item) {
       setCoachBanner({
         tone: item.isRetry ? 'info' : 'neutral',
-        title: item.isRetry ? `🔁 Repaso de error: ${item.line.name}` : item.line.name,
+        title: item.isRetry ? `${t.retryPrefix} ${item.line.name}` : item.line.name,
         body: item.line.summary,
       });
     }
-  }, []);
+  }, [t.retryPrefix]);
 
-  // Initialize coach banner on first load
+  // Initialize coach banner on first load or language change at ply 0
   useEffect(() => {
     if (activeItem && ply === 0 && !lineCompleted) {
       setCoachBanner({
         tone: activeItem.isRetry ? 'info' : 'neutral',
         title: activeItem.isRetry
-          ? `🔁 Repaso de error: ${activeItem.line.name}`
+          ? `${t.retryPrefix} ${activeItem.line.name}`
           : activeItem.line.name,
         body: activeItem.line.summary,
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeItem?.line.id, queueIdx]);
+  }, [activeItem?.line.id, activeItem?.line.name, queueIdx, lang]);
 
   // Opponent auto-move effect for Learn / Drill / SRS (pauses while user is inspecting past moves with ←)
   useEffect(() => {
@@ -413,10 +427,8 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
 
       setCoachBanner({
         tone: 'neutral',
-        title: `El rival jugó ${formatSan(played.san, settings.notation)}`,
-        body:
-          expected.comment ??
-          'Tu turno: juega la respuesta correcta del repertorio (pulsa ← / → si quieres repetir el movimiento).',
+        title: t.rivalPlayed(formatSan(played.san, settings.notation)),
+        body: expected.comment ?? t.rivalDefaultBody,
       });
 
       if (nextPly >= activeItem.line.moves.length) {
@@ -447,24 +459,21 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
 
       // Duolingo mistake re-queue in drill/srs mode!
       if ((mode === 'drill' || mode === 'srs') && mistakesOnThisLine > 0) {
-        setQueue((prev) => [
-          ...prev,
-          { ...activeItem, isRetry: true },
-        ]);
+        setQueue((prev) => [...prev, { ...activeItem, isRetry: true }]);
         setCoachBanner({
           tone: 'info',
-          title: `¡Variante terminada! (+${xpForLine} XP)`,
-          body: `Tuviste ${mistakesOnThisLine} ${mistakesOnThisLine === 1 ? 'fallo' : 'fallos'}. La volveremos a repetir al final de la sesión hasta clavarla sin errores.`,
+          title: t.lineCompletedMistakesTitle(xpForLine),
+          body: t.lineCompletedMistakesBody(mistakesOnThisLine),
         });
       } else {
         setCoachBanner({
           tone: 'success',
-          title: `¡Variante dominada sin fallos! (+${xpForLine} XP)`,
-          body: 'Excelente memoria muscular. Pasa a la siguiente variante o practica esta posición contra Stockfish.',
+          title: t.lineMasteredTitle(xpForLine),
+          body: t.lineMasteredBody,
         });
       }
     },
-    [activeItem, mode, onRecordLineComplete]
+    [activeItem, mode, onRecordLineComplete, t]
   );
 
   const advanceToNextLine = useCallback(() => {
@@ -552,10 +561,8 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
 
       setCoachBanner({
         tone: 'success',
-        title: `✓ ${formatSan(played.san, settings.notation)} — ¡Exacto!`,
-        body:
-          expected.comment ??
-          'Jugada precisa del repertorio. ¡Sigue manteniendo el ritmo!',
+        title: t.exactMoveTitle(formatSan(played.san, settings.notation)),
+        body: expected.comment ?? t.exactMoveFallback,
       });
 
       if (nextPly >= activeItem.line.moves.length) {
@@ -572,8 +579,8 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
       setBadge({ square: played.to, kind: 'hint' });
       setCoachBanner({
         tone: 'info',
-        title: `${formatSan(played.san, settings.notation)} es otra variante válida del curso`,
-        body: `¡Buen instinto! Esa jugada pertenece a otra rama. En esta variante específica practicamos otra continuación — prueba de nuevo.`,
+        title: t.altMoveTitle(formatSan(played.san, settings.notation)),
+        body: t.altMoveBody,
       });
       return false;
     }
@@ -594,11 +601,11 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
 
     setCoachBanner({
       tone: 'error',
-      title: `✕ ${formatSan(played.san, settings.notation)} no es la jugada de esta línea`,
+      title: t.wrongMoveTitle(formatSan(played.san, settings.notation)),
       body:
         mode === 'learn'
-          ? `Sigue la flecha verde: la jugada que aprendemos aquí es ${formatSan(expected.san, settings.notation)}.`
-          : 'Inténtalo de nuevo o pulsa "Pista" para iluminar la pieza correcta. También puedes activar Stockfish abajo para ver por qué falla.',
+          ? t.wrongMoveLearnBody(formatSan(expected.san, settings.notation))
+          : t.wrongMoveDrillBody,
     });
     return false;
   }, [
@@ -620,6 +627,7 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
     finishCurrentLine,
     lineMistakes,
     courseRepertoireMap,
+    t,
   ]);
 
   // Unified move navigation controls (← / → / Home / End / Replay last move) across ALL modes!
@@ -958,12 +966,11 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
     if (mode !== 'sparring') return null;
     const chess = new Chess(sparringLatestFen);
     if (chess.isCheckmate()) {
-      const winner = chess.turn() === 'w' ? 'Negras' : 'Blancas';
-      return `¡Jaque Mate! Ganan las ${winner}.`;
+      return t.checkmateMsg(chess.turn() !== 'w');
     }
-    if (chess.isDraw()) return 'Partida terminada en Tablas (½–½).';
+    if (chess.isDraw()) return t.drawMsg;
     return null;
-  }, [mode, sparringLatestFen]);
+  }, [mode, sparringLatestFen, t]);
 
   // Recursive Explorer tree renderer
   const renderMoveTree = (node: MoveTreeNode, pathSoFar: MoveTreeNode[], depth = 0): React.ReactNode => {
@@ -996,7 +1003,7 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
                 </button>
                 {isBranch && (
                   <span className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-300">
-                    Subvariante
+                    {t.subvariationBadge}
                   </span>
                 )}
                 {child.comment && isCurrentNode && (
@@ -1038,7 +1045,7 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
               ))}
             </div>
             <h1 className="text-2xl sm:text-3xl font-extrabold text-white">
-              {mode === 'learn' ? '¡Lección Aprendida!' : '¡Drill Completado!'}
+              {mode === 'learn' ? t.victoryLearnTitle : t.victoryDrillTitle}
             </h1>
             <p className="text-sm text-slate-300">{sessionTitle}</p>
           </div>
@@ -1046,15 +1053,15 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
           <div className="grid grid-cols-3 gap-3">
             <div className="rounded-2xl bg-slate-900/80 border border-white/8 p-4">
               <div className="text-2xl font-extrabold text-emerald-400">{accuracy}%</div>
-              <div className="text-[11px] font-bold text-slate-400 mt-1">Precisión</div>
+              <div className="text-[11px] font-bold text-slate-400 mt-1">{t.accuracyLabel}</div>
             </div>
             <div className="rounded-2xl bg-slate-900/80 border border-white/8 p-4">
               <div className="text-2xl font-extrabold text-amber-400">+{earnedXp}</div>
-              <div className="text-[11px] font-bold text-slate-400 mt-1">XP Ganados</div>
+              <div className="text-[11px] font-bold text-slate-400 mt-1">{t.xpEarnedLabel}</div>
             </div>
             <div className="rounded-2xl bg-slate-900/80 border border-white/8 p-4">
               <div className="text-2xl font-extrabold text-indigo-400">x{maxCombo}</div>
-              <div className="text-[11px] font-bold text-slate-400 mt-1">Mejor Racha</div>
+              <div className="text-[11px] font-bold text-slate-400 mt-1">{t.bestStreakLabel}</div>
             </div>
           </div>
 
@@ -1077,7 +1084,7 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
                 className="btn-3d px-6 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-extrabold shadow-[0_4px_0_0_#047857] flex items-center gap-2 cursor-pointer"
               >
                 <Sparkles className="w-4 h-4" />
-                ¡Hacer Drill Intensivo ahora!
+                {t.doDrillNowBtn}
               </button>
             )}
             {onNextLesson && mode !== 'learn' && (
@@ -1086,7 +1093,7 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
                 onClick={onNextLesson}
                 className="btn-3d px-6 py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-extrabold shadow-[0_4px_0_0_#3730a3] flex items-center gap-2 cursor-pointer"
               >
-                Siguiente Lección
+                {t.nextLessonBtn}
                 <ArrowRight className="w-4 h-4" />
               </button>
             )}
@@ -1106,14 +1113,14 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
               className="px-5 py-3 rounded-2xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm font-bold border border-white/10 flex items-center gap-2 cursor-pointer"
             >
               <RotateCcw className="w-4 h-4" />
-              Repetir sesión
+              {t.repeatSessionBtn}
             </button>
             <button
               type="button"
               onClick={onExit}
               className="px-5 py-3 rounded-2xl bg-slate-900 hover:bg-slate-800 text-slate-300 text-sm font-bold border border-white/10 cursor-pointer"
             >
-              Volver al Camino
+              {t.backToPathBtn}
             </button>
           </div>
         </div>
@@ -1130,22 +1137,14 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
             type="button"
             onClick={onExit}
             className="p-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-300 hover:text-white transition cursor-pointer shrink-0"
-            title="Salir de la sesión"
+            title={t.exitTooltip}
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <span className="text-xs font-extrabold uppercase tracking-wider text-indigo-300">
-                {mode === 'learn'
-                  ? 'Modo Aprender'
-                  : mode === 'drill'
-                    ? 'Drill Intensivo'
-                    : mode === 'srs'
-                      ? 'Repaso Espaciado (SRS)'
-                      : mode === 'explorer'
-                        ? 'Árbol y Explorador'
-                        : 'Sparring vs Stockfish'}
+                {t.modes[mode]}
               </span>
               <span className="text-[11px] text-slate-500">·</span>
               <span className="text-xs font-bold text-slate-200 truncate">{sessionTitle}</span>
@@ -1173,7 +1172,7 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
               {combo >= 2 && (
                 <div className="px-2.5 py-1 rounded-xl bg-amber-500/15 border border-amber-400/30 text-amber-300 text-xs font-extrabold flex items-center gap-1 animate-badge-pop">
                   <Flame className="w-3.5 h-3.5 fill-amber-400" />
-                  Combo x{combo}
+                  {t.combo(combo)}
                 </div>
               )}
 
@@ -1210,7 +1209,7 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
                 mode === 'learn' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white'
               }`}
             >
-              Aprender
+              {t.tabs.learn}
             </button>
             <button
               type="button"
@@ -1225,7 +1224,7 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
                   : 'text-slate-400 hover:text-white'
               }`}
             >
-              Drill
+              {t.tabs.drill}
             </button>
             <button
               type="button"
@@ -1234,7 +1233,7 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
                 mode === 'explorer' ? 'bg-sky-600 text-white' : 'text-slate-400 hover:text-white'
               }`}
             >
-              Árbol
+              {t.tabs.explorer}
             </button>
             <button
               type="button"
@@ -1243,7 +1242,7 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
                 mode === 'sparring' ? 'bg-amber-500 text-slate-950' : 'text-slate-400 hover:text-white'
               }`}
             >
-              vs Bot
+              {t.tabs.sparring}
             </button>
           </div>
         </div>
@@ -1256,7 +1255,12 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
           <div className="w-full max-w-[610px] flex gap-2.5 items-stretch">
             {/* Eval Bar shown whenever Stockfish is ON */}
             {engineEnabled && (
-              <EvalBar evaluation={evaluation} orientation={orientation} active={engineEnabled} />
+              <EvalBar
+                evaluation={evaluation}
+                orientation={orientation}
+                active={engineEnabled}
+                language={lang}
+              />
             )}
 
             <div className="flex-1 space-y-2.5">
@@ -1272,9 +1276,9 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
                   />
                   {mode === 'sparring'
                     ? `Stockfish Bot (~${settings.botElo} Elo)`
-                    : `Rival (${orientation === 'w' ? 'Negras' : 'Blancas'})`}
+                    : t.opponentLabel(orientation !== 'w')}
                   {botThinking && (
-                    <span className="text-[11px] text-amber-300 animate-pulse">pensando...</span>
+                    <span className="text-[11px] text-amber-300 animate-pulse">{t.thinking}</span>
                   )}
                 </div>
                 <button
@@ -1282,7 +1286,7 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
                   onClick={() => setFlipped((f) => !f)}
                   className="text-[11px] font-semibold text-slate-400 hover:text-white transition cursor-pointer"
                 >
-                  Girar tablero
+                  {t.flipBoard}
                 </button>
               </div>
 
@@ -1292,6 +1296,7 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
                   fen={currentFen}
                   orientation={orientation}
                   theme={settings.boardTheme}
+                  language={lang}
                   interactive={!isOutOfHearts && !lineCompleted && !sparringStatus && !isReviewingPast}
                   allowedColor={mode === 'explorer' ? 'both' : activeColor}
                   lastMove={currentLastMove}
@@ -1306,9 +1311,9 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
                   <div className="absolute inset-0 z-40 rounded-2xl bg-slate-950/85 backdrop-blur-xs flex items-center justify-center p-6">
                     <div className="max-w-sm rounded-3xl bg-[#151D33] border border-rose-400/30 p-6 text-center space-y-4 shadow-2xl">
                       <Heart className="w-10 h-10 text-rose-500 mx-auto" />
-                      <h3 className="text-lg font-extrabold text-white">¡Te quedaste sin vidas!</h3>
+                      <h3 className="text-lg font-extrabold text-white">{t.outOfHeartsTitle}</h3>
                       <p className="text-xs text-slate-300 leading-relaxed">
-                        Fallar es parte de memorizar variantes. Puedes recargar vidas y continuar sin perder tu progreso, o reiniciar el drill.
+                        {t.outOfHeartsBody}
                       </p>
                       <div className="flex flex-col gap-2">
                         <button
@@ -1316,7 +1321,7 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
                           onClick={() => setUnlimitedHeartsOverride(true)}
                           className="btn-3d w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold shadow-[0_3px_0_0_#047857] cursor-pointer"
                         >
-                          Seguir practicando (Vidas infinitas)
+                          {t.continueUnlimitedBtn}
                         </button>
                         <button
                           type="button"
@@ -1326,7 +1331,7 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
                           }}
                           className="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold cursor-pointer"
                         >
-                          Reintentar esta variante
+                          {t.retryVariationBtn}
                         </button>
                       </div>
                     </div>
@@ -1344,7 +1349,7 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
                         : 'bg-slate-800 border-slate-400'
                     }`}
                   />
-                  Tú ({orientation === 'w' ? 'Blancas' : 'Negras'})
+                  {t.youLabel(orientation === 'w')}
                 </div>
 
                 {/* Tactile ← / → playback toolbar */}
@@ -1374,7 +1379,7 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
                         type="button"
                         disabled={!canBack}
                         onClick={jumpStart}
-                        title="Ir al inicio (Home)"
+                        title={t.replayStartTitle}
                         className="p-1.5 rounded-lg bg-slate-800/90 hover:bg-slate-700 disabled:opacity-35 text-slate-200 transition cursor-pointer"
                       >
                         <ChevronsLeft className="w-3.5 h-3.5" />
@@ -1383,7 +1388,7 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
                         type="button"
                         disabled={!canBack}
                         onClick={stepBack}
-                        title="Jugada anterior (Flecha ←)"
+                        title={t.replayPrevTitle}
                         className="px-2 py-1.5 rounded-lg bg-slate-800/90 hover:bg-slate-700 disabled:opacity-35 text-slate-100 font-bold flex items-center gap-0.5 transition cursor-pointer"
                       >
                         <ChevronLeft className="w-4 h-4" />
@@ -1392,7 +1397,7 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
                         type="button"
                         disabled={!canForward}
                         onClick={stepForward}
-                        title="Jugada siguiente (Flecha →)"
+                        title={t.replayNextTitle}
                         className="px-2 py-1.5 rounded-lg bg-slate-800/90 hover:bg-slate-700 disabled:opacity-35 text-slate-100 font-bold flex items-center gap-0.5 transition cursor-pointer"
                       >
                         <ChevronRight className="w-4 h-4" />
@@ -1401,7 +1406,7 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
                         type="button"
                         disabled={!isReviewingPast && mode !== 'explorer'}
                         onClick={jumpLatest}
-                        title="Volver al turno actual (End)"
+                        title={t.replayLatestTitle}
                         className="p-1.5 rounded-lg bg-slate-800/90 hover:bg-slate-700 disabled:opacity-35 text-slate-200 transition cursor-pointer"
                       >
                         <ChevronsRight className="w-3.5 h-3.5" />
@@ -1410,11 +1415,11 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
                         type="button"
                         disabled={!canReplay}
                         onClick={replayLastMove}
-                        title="Repetir la última jugada animada (Tecla R)"
+                        title={t.replayLastTitle}
                         className="ml-1 px-2.5 py-1.5 rounded-lg bg-indigo-500/15 hover:bg-indigo-500/25 disabled:opacity-35 text-indigo-200 border border-indigo-400/25 text-[11px] font-bold flex items-center gap-1 transition cursor-pointer"
                       >
                         <History className="w-3.5 h-3.5" />
-                        <span className="hidden sm:inline">Repetir</span>
+                        <span className="hidden sm:inline">{t.replayBtn}</span>
                       </button>
                     </div>
                   );
@@ -1426,15 +1431,15 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
                 <div className="flex items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-sky-500/15 border border-sky-400/35 text-xs text-sky-100">
                   <span className="font-semibold">
                     {mode === 'sparring'
-                      ? `Viendo jugada ${sparringCursor} de ${sparringHistory.length - 1} · Usa ← / →`
-                      : `Revisando jugada ${viewPly} de ${ply} · Usa ← / → para ver lo que jugó el rival`}
+                      ? t.reviewingSparring(sparringCursor, sparringHistory.length - 1)
+                      : t.reviewingLine(viewPly, ply)}
                   </span>
                   <button
                     type="button"
                     onClick={jumpLatest}
                     className="px-2.5 py-1 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-extrabold text-[11px] shrink-0 transition cursor-pointer"
                   >
-                    Volver al turno →
+                    {t.backToTurnBtn}
                   </button>
                 </div>
               )}
@@ -1452,12 +1457,15 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
                 const displayTone = isReviewingPast ? 'info' : coachBanner.tone;
                 const displayTitle = isReviewingPast
                   ? lineBoardState.viewMoveInfo
-                    ? `Jugada ${lineBoardState.viewMoveInfo.ply}: ${lineBoardState.viewMoveInfo.byColor === activeColor ? 'Jugaste' : 'El rival jugó'} ${formatSan(lineBoardState.viewMoveInfo.san, settings.notation)}`
-                    : 'Posición inicial de la variante'
+                    ? t.reviewMoveHeader(
+                        lineBoardState.viewMoveInfo.ply,
+                        lineBoardState.viewMoveInfo.byColor === activeColor,
+                        formatSan(lineBoardState.viewMoveInfo.san, settings.notation)
+                      )
+                    : t.reviewStartPos
                   : coachBanner.title;
                 const displayBody = isReviewingPast
-                  ? lineBoardState.viewMoveInfo?.comment ??
-                    'Usa la flecha → para avanzar y ver cómo siguió la partida o pulsa "Volver al turno".'
+                  ? lineBoardState.viewMoveInfo?.comment ?? t.reviewDefaultBody
                   : coachBanner.body;
 
                 return (
@@ -1500,7 +1508,7 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
                       onClick={advanceToNextLine}
                       className="btn-3d flex-1 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold shadow-[0_3px_0_0_#047857] flex items-center justify-center gap-1.5 cursor-pointer"
                     >
-                      {queueIdx + 1 < queue.length ? 'Siguiente Variante' : 'Finalizar Sesión'}
+                      {queueIdx + 1 < queue.length ? t.nextVariationBtn : t.finishSessionBtn}
                       <ArrowRight className="w-4 h-4" />
                     </button>
                     <button
@@ -1509,7 +1517,7 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
                       className="py-2.5 px-3.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-400/25 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                     >
                       <Swords className="w-3.5 h-3.5" />
-                      Seguir vs Stockfish
+                      {t.continueVsStockfish}
                     </button>
                   </div>
                 )}
@@ -1526,14 +1534,14 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
                           className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-100 text-xs font-bold flex items-center gap-1 cursor-pointer"
                         >
                           <ChevronLeft className="w-4 h-4" />
-                          Anterior
+                          {t.prevBtn}
                         </button>
                         <button
                           type="button"
                           onClick={stepForward}
                           className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-bold flex items-center gap-1 cursor-pointer"
                         >
-                          Siguiente
+                          {t.nextBtn}
                           <ChevronRight className="w-4 h-4" />
                         </button>
                         <button
@@ -1541,7 +1549,7 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
                           onClick={jumpLatest}
                           className="btn-3d ml-auto px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-extrabold cursor-pointer"
                         >
-                          Volver a jugar →
+                          {t.backToPlayBtn}
                         </button>
                       </>
                     ) : mode === 'learn' ? (
@@ -1551,7 +1559,7 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
                           disabled={viewPly === 0}
                           onClick={stepBack}
                           className="p-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 disabled:opacity-40 text-slate-200 cursor-pointer"
-                          title="Jugada anterior (←)"
+                          title={t.replayPrevTitle}
                         >
                           <ChevronLeft className="w-4 h-4" />
                         </button>
@@ -1560,7 +1568,11 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
                           onClick={stepForward}
                           className="btn-3d flex-1 py-2 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-extrabold shadow-[0_3px_0_0_#3730a3] flex items-center justify-center gap-1.5 cursor-pointer"
                         >
-                          Jugar {lineBoardState.expectedMove ? formatSan(lineBoardState.expectedMove.san, settings.notation) : ''}
+                          {t.playExpectedBtn(
+                            lineBoardState.expectedMove
+                              ? formatSan(lineBoardState.expectedMove.san, settings.notation)
+                              : ''
+                          )}
                           <ChevronRight className="w-4 h-4" />
                         </button>
                         <button
@@ -1573,7 +1585,7 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
                           }`}
                         >
                           <Eye className="w-3.5 h-3.5" />
-                          Flecha
+                          {t.arrowBtn}
                         </button>
                       </>
                     ) : (
@@ -1585,16 +1597,20 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
                         >
                           <Lightbulb className="w-3.5 h-3.5" />
                           {hintLevel === 0
-                            ? 'Pista 1 (Pieza)'
+                            ? t.hint1
                             : hintLevel === 1
-                              ? 'Pista 2 (Flecha)'
-                              : `Respuesta: ${lineBoardState.expectedMove ? formatSan(lineBoardState.expectedMove.san, settings.notation) : ''}`}
+                              ? t.hint2
+                              : t.hintAnswer(
+                                  lineBoardState.expectedMove
+                                    ? formatSan(lineBoardState.expectedMove.san, settings.notation)
+                                    : ''
+                                )}
                         </button>
                         <button
                           type="button"
                           onClick={() => loadQueueIndex(queueIdx, queue)}
                           className="px-3 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 text-xs font-bold flex items-center gap-1 cursor-pointer"
-                          title="Reiniciar variante"
+                          title={t.restartLineTooltip}
                         >
                           <RotateCcw className="w-3.5 h-3.5" />
                         </button>
@@ -1605,7 +1621,7 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
                             className="px-3 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-400/25 text-xs font-bold flex items-center gap-1 cursor-pointer"
                           >
                             <Cpu className="w-3.5 h-3.5" />
-                            Ver en Stockfish
+                            {t.checkStockfishBtn}
                           </button>
                         )}
                         <button
@@ -1613,7 +1629,7 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
                           onClick={advanceToNextLine}
                           className="ml-auto px-3 py-2 rounded-xl bg-slate-800/60 hover:bg-slate-700 text-slate-400 hover:text-white text-xs font-semibold flex items-center gap-1 cursor-pointer"
                         >
-                          Saltar
+                          {t.skipBtn}
                           <SkipForward className="w-3.5 h-3.5" />
                         </button>
                       </>
@@ -1628,7 +1644,7 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
               <div className="rounded-2xl bg-[#13192B] border border-white/10 p-4 space-y-2.5">
                 <div className="flex items-center justify-between">
                   <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-400">
-                    Secuencia jugada (clic o ← / → para revisar)
+                    {t.sequenceHeader}
                   </h3>
                   <label className="flex items-center gap-1.5 text-[11px] text-slate-400 cursor-pointer">
                     <input
@@ -1637,16 +1653,14 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
                       onChange={(e) => setAutoAdvance(e.target.checked)}
                       className="accent-emerald-500 cursor-pointer"
                     />
-                    Auto-avanzar
+                    {t.autoAdvanceLabel}
                   </label>
                 </div>
 
                 <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto pr-1">
                   {lineBoardState.playedMoves.length === 0 ? (
                     <span className="text-xs text-slate-500 italic">
-                      {activeColor === 'w'
-                        ? 'Tu turno: haz la primera jugada de la apertura.'
-                        : 'Esperando primera jugada de las blancas...'}
+                      {activeColor === 'w' ? t.yourTurnFirst : t.waitingWhiteFirst}
                     </span>
                   ) : (
                     lineBoardState.playedMoves.map((m, idx) => {
@@ -1690,7 +1704,7 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
                 <div className="flex items-center gap-2">
                   <GitBranch className="w-4 h-4 text-sky-400" />
                   <h2 className="text-sm font-extrabold text-white">
-                    Árbol de Variantes ({course.title})
+                    {t.variationTreeTitle(course.title)}
                   </h2>
                 </div>
                 <div className="flex items-center gap-1">
@@ -1719,16 +1733,14 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
                       setExplorerCursor(0);
                     }}
                     className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
-                    title="Volver al inicio"
+                    title={t.resetToStartTooltip}
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
                   </button>
                 </div>
               </div>
 
-              <p className="text-[11px] text-slate-400">
-                Haz clic en cualquier jugada del árbol o mueve piezas libremente en el tablero para probar desviaciones con Stockfish.
-              </p>
+              <p className="text-[11px] text-slate-400">{t.explorerHint}</p>
 
               <div className="max-h-72 overflow-y-auto rounded-xl bg-slate-950/70 border border-white/6 p-3">
                 {renderMoveTree(courseTree, [])}
@@ -1745,12 +1757,8 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
                     <Swords className="w-5 h-5" />
                   </div>
                   <div>
-                    <h2 className="text-sm font-extrabold text-white">
-                      Sparring contra Stockfish
-                    </h2>
-                    <p className="text-[11px] text-slate-400">
-                      Convierte tu ventaja de apertura jugando el medio juego
-                    </p>
+                    <h2 className="text-sm font-extrabold text-white">{t.sparringTitle}</h2>
+                    <p className="text-[11px] text-slate-400">{t.sparringSubtitle}</p>
                   </div>
                 </div>
               </div>
@@ -1758,7 +1766,7 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
               {/* Bot ELO selector */}
               <div>
                 <label className="block text-[11px] font-bold text-slate-400 mb-1.5">
-                  Fuerza de Stockfish Bot
+                  {t.botStrengthLabel}
                 </label>
                 <div className="grid grid-cols-4 gap-1.5">
                   {[
@@ -1793,9 +1801,7 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
               {/* Sparring move history (clickable to inspect any ply) */}
               <div className="rounded-xl bg-slate-950/70 border border-white/6 p-3 max-h-36 overflow-y-auto flex flex-wrap gap-1.5">
                 {sparringHistory.length <= 1 ? (
-                  <span className="text-xs text-slate-500 italic">
-                    Haz tu jugada en el tablero para comenzar el duelo contra Stockfish.
-                  </span>
+                  <span className="text-xs text-slate-500 italic">{t.sparringEmpty}</span>
                 ) : (
                   sparringHistory.slice(1).map((m, idx) => {
                     const cursorIdx = idx + 1;
@@ -1826,7 +1832,6 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
                   type="button"
                   disabled={sparringHistory.length <= 2 || botThinking}
                   onClick={() => {
-                    // Undo last 2 plies (bot + user)
                     setSparringHistory((prev) => {
                       const next = prev.slice(0, Math.max(1, prev.length - 2));
                       setSparringCursor(next.length - 1);
@@ -1836,7 +1841,7 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
                   className="flex-1 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-xs font-bold text-white flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <Undo2 className="w-3.5 h-3.5" />
-                  Deshacer
+                  {t.undoBtn}
                 </button>
                 <button
                   type="button"
@@ -1847,7 +1852,7 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
                   className="flex-1 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-white flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
-                  Reiniciar duelo
+                  {t.restartMatchBtn}
                 </button>
               </div>
             </div>
@@ -1861,6 +1866,7 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
             onToggleArrow={() => setShowEngineArrow((s) => !s)}
             evaluation={evaluation}
             notation={settings.notation}
+            language={lang}
             depth={settings.engineDepth}
             onChangeDepth={(d) => onUpdateSettings({ engineDepth: d })}
             onPlayFromHere={mode !== 'sparring' ? enterSparringFromCurrentPosition : undefined}

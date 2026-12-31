@@ -1,6 +1,7 @@
 import React from 'react';
 import { Cpu, Eye, EyeOff, Power, Swords, Zap } from 'lucide-react';
-import { EngineEvaluation, NotationStyle } from '../types/chess';
+import { EngineEvaluation, Language, NotationStyle } from '../types/chess';
+import { getText } from '../utils/i18n';
 import { formatEvalScore, formatSan } from '../utils/notation';
 
 interface StockfishPanelProps {
@@ -10,6 +11,7 @@ interface StockfishPanelProps {
   onToggleArrow: () => void;
   evaluation: EngineEvaluation | null;
   notation: NotationStyle;
+  language?: Language;
   depth: number;
   onChangeDepth: (depth: number) => void;
   onPlayFromHere?: () => void;
@@ -23,11 +25,13 @@ export const StockfishPanel: React.FC<StockfishPanelProps> = ({
   onToggleArrow,
   evaluation,
   notation,
+  language = 'es',
   depth,
   onChangeDepth,
   onPlayFromHere,
   compact = false,
 }) => {
+  const t = getText(language).stockfish;
   const npsLabel =
     evaluation && evaluation.nps > 0
       ? evaluation.nps >= 1000
@@ -61,9 +65,9 @@ export const StockfishPanel: React.FC<StockfishPanelProps> = ({
             <p className="text-[11px] text-slate-400">
               {enabled
                 ? npsLabel
-                  ? `Motor local activo · ${npsLabel}`
-                  : 'Calculando mejores variantes...'
-                : 'Actívalo para ver evaluación y líneas'}
+                  ? t.localActive(npsLabel)
+                  : t.calculating
+                : t.inactiveHint}
             </p>
           </div>
         </div>
@@ -73,7 +77,7 @@ export const StockfishPanel: React.FC<StockfishPanelProps> = ({
             <button
               type="button"
               onClick={onToggleArrow}
-              title={showArrow ? 'Ocultar flecha del motor' : 'Mostrar flecha del motor'}
+              title={showArrow ? t.hideArrow : t.showArrow}
               className={`p-2 rounded-xl border text-xs transition cursor-pointer ${
                 showArrow
                   ? 'bg-sky-500/15 border-sky-400/30 text-sky-300'
@@ -93,7 +97,7 @@ export const StockfishPanel: React.FC<StockfishPanelProps> = ({
             }`}
           >
             <Power className="w-3.5 h-3.5" />
-            {enabled ? 'ON' : 'Activar'}
+            {enabled ? t.on : t.enable}
           </button>
         </div>
       </div>
@@ -145,14 +149,14 @@ export const StockfishPanel: React.FC<StockfishPanelProps> = ({
           ) : (
             <div className="py-4 text-center text-xs text-slate-400 flex items-center justify-center gap-2">
               <Zap className="w-4 h-4 text-sky-400 animate-pulse" />
-              Analizando posición con Stockfish...
+              {t.analyzing}
             </div>
           )}
 
           {/* Footer controls */}
           <div className="flex items-center justify-between gap-2 pt-1">
             <div className="flex items-center gap-1 text-[11px] text-slate-400">
-              <span>Profundidad:</span>
+              <span>{t.depthLabel}</span>
               {[12, 16, 19].map((d) => (
                 <button
                   key={d}
@@ -176,7 +180,7 @@ export const StockfishPanel: React.FC<StockfishPanelProps> = ({
                 className="px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-400/25 text-[11px] font-bold flex items-center gap-1.5 transition cursor-pointer"
               >
                 <Swords className="w-3.5 h-3.5" />
-                Sparring vs Bot
+                {t.sparringBtn}
               </button>
             )}
           </div>
@@ -184,14 +188,14 @@ export const StockfishPanel: React.FC<StockfishPanelProps> = ({
       ) : (
         onPlayFromHere && (
           <div className="px-4 py-2.5 flex items-center justify-between bg-slate-900/40">
-            <span className="text-xs text-slate-400">¿Quieres practicar esta posición?</span>
+            <span className="text-xs text-slate-400">{t.practicePrompt}</span>
             <button
               type="button"
               onClick={onPlayFromHere}
               className="px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-400/25 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
             >
               <Swords className="w-3.5 h-3.5" />
-              Jugar vs Stockfish
+              {t.playVsStockfishBtn}
             </button>
           </div>
         )

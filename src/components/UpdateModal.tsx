@@ -11,11 +11,14 @@ import {
   X,
 } from 'lucide-react';
 import pkg from '../../package.json';
+import { Language } from '../types/chess';
 import { DesktopAppInfo, UpdateState } from '../types/desktop';
+import { getText } from '../utils/i18n';
 
 interface UpdateModalProps {
   open: boolean;
   onClose: () => void;
+  language: Language;
   updateState: UpdateState;
   appInfo: DesktopAppInfo | null;
   onCheckNow: () => void;
@@ -40,7 +43,7 @@ function getFallbackConfig(): DesktopAppInfo {
   };
 }
 
-export function useGambitlyUpdater() {
+export function useGambitlyUpdater(language: Language) {
   const [appInfo, setAppInfo] = useState<DesktopAppInfo>(() => getFallbackConfig());
   const [updateState, setUpdateState] = useState<UpdateState>({
     status: 'idle',
@@ -51,14 +54,17 @@ export function useGambitlyUpdater() {
     const api = window.gambitlyDesktop;
     if (!api) return;
 
-    api.getAppInfo().then((info) => {
-      setAppInfo(info);
-      setUpdateState((prev) => ({
-        ...prev,
-        currentVersion: info.version,
-        canAutoInstall: info.canAutoInstall,
-      }));
-    }).catch(() => {});
+    api
+      .getAppInfo()
+      .then((info) => {
+        setAppInfo(info);
+        setUpdateState((prev) => ({
+          ...prev,
+          currentVersion: info.version,
+          canAutoInstall: info.canAutoInstall,
+        }));
+      })
+      .catch(() => {});
 
     const unsubscribe = api.onUpdateStatus((nextState) => {
       setUpdateState(nextState);
@@ -67,20 +73,19 @@ export function useGambitlyUpdater() {
   }, []);
 
   const checkNow = useCallback(async () => {
+    const t = getText(language).updates;
     const api = window.gambitlyDesktop;
     if (api) {
       await api.checkForUpdates();
       return;
     }
 
-    // Web fallback via public GitHub Releases API
     if (!appInfo.configured) {
       setUpdateState({
         status: 'not-configured',
         currentVersion: appInfo.version,
         canAutoInstall: false,
-        message:
-          'Aún no se ha enlazado un repositorio de GitHub en package.json (build.publish.owner). Cuando lo publiques, este botón comprobará nuevas versiones automáticamente.',
+        message: t.notConfiguredMsg,
       });
       return;
     }
@@ -101,7 +106,7 @@ export function useGambitlyUpdater() {
           status: 'up-to-date',
           currentVersion: appInfo.version,
           latestVersion: appInfo.version,
-          message: 'Aún no hay releases publicadas en GitHub.',
+          message: t.noReleasesYet,
         });
         return;
       }
@@ -111,7 +116,8 @@ export function useGambitlyUpdater() {
       const parse = (v: string) => v.split('.').map((n) => parseInt(n, 10) || 0);
       const a = parse(latest);
       const b = parse(appInfo.version);
-      const isNewer = a[0] > b[0] || (a[0] === b[0] && (a[1] > b[1] || (a[1] === b[1] && a[2] > b[2])));
+      const isNewer =
+        a[0] > b[0] || (a[0] === b[0] && (a[1] > b[1] || (a[1] === b[1] && a[2] > b[2])));
 
       if (latest && isNewer) {
         setUpdateState({
@@ -133,10 +139,10 @@ export function useGambitlyUpdater() {
       setUpdateState({
         status: 'error',
         currentVersion: appInfo.version,
-        message: err instanceof Error ? err.message : 'Error de conexión con GitHub.',
+        message: err instanceof Error ? err.message : 'GitHub connection error.',
       });
     }
-  }, [appInfo]);
+  }, [appInfo, language]);
 
   const downloadNow = useCallback(async () => {
     const api = window.gambitlyDesktop;
@@ -165,6 +171,7 @@ export function useGambitlyUpdater() {
 export const UpdateModal: React.FC<UpdateModalProps> = ({
   open,
   onClose,
+  language,
   updateState,
   appInfo,
   onCheckNow,
@@ -174,6 +181,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
 }) => {
   if (!open) return null;
 
+  const t = getText(language).updates;
   const isDesktop = Boolean(window.gambitlyDesktop?.isDesktop);
   const canAuto = Boolean(updateState.canAutoInstall ?? appInfo?.canAutoInstall);
 
@@ -189,11 +197,14 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
               />
             </div>
             <div>
-              <h2 className="text-base font-extrabold text-white">Actualizaciones de Gambitly</h2>
+              <h2 className="text-base font-extrabold text-white">{t.title}</h2>
               <p className="text-xs text-slate-400">
-                Versión actual <span className="font-mono-chess font-bold text-slate-200">v{updateState.currentVersion}</span>
+                {t.currentVersion}{' '}
+                <span className="font-mono-chess font-bold text-slate-200">
+                  v{updateState.currentVersion}
+                </span>
                 {' · '}
-                {isDesktop ? (canAuto ? 'Autoactualización nativa' : 'Escritorio') : 'Modo Web'}
+                {isDesktop ? (canAuto ? t.nativeAuto : t.desktopMode) : t.webMode}
               </p>
             </div>
           </div>
@@ -210,15 +221,15 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
         <div className="p-6 space-y-4">
           {updateState.status === 'idle' && (
             <div className="rounded-2xl bg-slate-900/70 border border-white/8 p-4 text-xs text-slate-300 leading-relaxed">
-              Comprueba en GitHub Releases si existe una nueva versión de Gambitly con más aperturas, mejoras de tablero o correcciones.
-              {canAuto && ' Si hay una nueva versión, la aplicación la descargará e instalará automáticamente.'}
+              {t.idleDesc}
+              {canAuto && t.idleAutoExtra}
             </div>
           )}
 
           {updateState.status === 'checking' && (
             <div className="rounded-2xl bg-indigo-500/10 border border-indigo-400/25 p-5 flex items-center gap-3 text-sm text-indigo-200 font-semibold">
               <Loader2 className="w-5 h-5 animate-spin text-indigo-400 shrink-0" />
-              Buscando actualizaciones en GitHub Releases...
+              {t.checking}
             </div>
           )}
 
@@ -227,11 +238,9 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
               <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
               <div className="space-y-1">
                 <div className="text-sm font-extrabold text-emerald-200">
-                  ¡Estás al día! (v{updateState.currentVersion})
+                  {t.upToDateTitle(updateState.currentVersion)}
                 </div>
-                <p className="text-xs text-slate-300">
-                  {updateState.message ?? 'Ya tienes instalada la versión más reciente disponible.'}
-                </p>
+                <p className="text-xs text-slate-300">{updateState.message ?? t.upToDateBody}</p>
               </div>
             </div>
           )}
@@ -240,7 +249,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
             <div className="rounded-2xl bg-indigo-500/12 border border-indigo-400/35 p-4 space-y-3">
               <div className="flex items-center gap-2 text-indigo-200 font-extrabold text-sm">
                 <Sparkles className="w-4 h-4 text-amber-400" />
-                ¡Nueva versión v{updateState.latestVersion} disponible!
+                {t.availableTitle(updateState.latestVersion ?? '')}
               </div>
               {updateState.releaseNotes && (
                 <div className="max-h-32 overflow-y-auto rounded-xl bg-slate-950/70 border border-white/8 p-3 text-xs text-slate-300 whitespace-pre-wrap">
@@ -253,7 +262,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
                 className="btn-3d w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold shadow-[0_3px_0_0_#047857] flex items-center justify-center gap-2 cursor-pointer"
               >
                 <Download className="w-4 h-4" />
-                {canAuto ? 'Descargar y actualizar automáticamente' : 'Descargar nueva versión en GitHub'}
+                {canAuto ? t.downloadAutoBtn : t.downloadManualBtn}
               </button>
             </div>
           )}
@@ -261,10 +270,12 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
           {updateState.status === 'downloading' && (
             <div className="rounded-2xl bg-sky-500/10 border border-sky-400/30 p-4 space-y-2.5">
               <div className="flex items-center justify-between text-xs font-bold text-sky-200">
-                <span>Descargando actualización...</span>
+                <span>{t.downloading}</span>
                 <span className="font-mono-chess">
                   {updateState.percent ?? 0}%
-                  {updateState.totalMb ? ` (${updateState.transferredMb ?? 0} / ${updateState.totalMb} MB)` : ''}
+                  {updateState.totalMb
+                    ? ` (${updateState.transferredMb ?? 0} / ${updateState.totalMb} MB)`
+                    : ''}
                 </span>
               </div>
               <div className="h-2.5 rounded-full bg-slate-900 overflow-hidden">
@@ -280,18 +291,16 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
             <div className="rounded-2xl bg-emerald-500/15 border border-emerald-400/35 p-4 space-y-3">
               <div className="flex items-center gap-2 text-emerald-200 font-extrabold text-sm">
                 <CheckCircle2 className="w-5 h-5 text-emerald-400" />
-                Actualización v{updateState.latestVersion} lista para instalar
+                {t.downloadedTitle(updateState.latestVersion ?? '')}
               </div>
-              <p className="text-xs text-slate-300">
-                Al reiniciar, Gambitly aplicará la actualización automáticamente manteniendo todo tu progreso y cursos PGN intactos.
-              </p>
+              <p className="text-xs text-slate-300">{t.downloadedBody}</p>
               <button
                 type="button"
                 onClick={onInstallNow}
                 className="btn-3d w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold shadow-[0_3px_0_0_#047857] flex items-center justify-center gap-2 cursor-pointer"
               >
                 <RotateCw className="w-4 h-4" />
-                Reiniciar e instalar ahora
+                {t.restartInstallBtn}
               </button>
             </div>
           )}
@@ -301,9 +310,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
               <AlertCircle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
               <div className="space-y-1.5 text-xs text-slate-200 leading-relaxed">
                 <div className="font-extrabold text-amber-200">
-                  {updateState.status === 'not-configured'
-                    ? 'Repositorio de GitHub pendiente de enlazar'
-                    : 'No se pudo comprobar actualizaciones'}
+                  {updateState.status === 'not-configured' ? t.notConfiguredTitle : t.errorTitle}
                 </div>
                 <p>{updateState.message}</p>
               </div>
@@ -327,19 +334,17 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
               </span>
             )}
 
-            <div className="flex gap-2">
-              <button
-                type="button"
-                disabled={updateState.status === 'checking' || updateState.status === 'downloading'}
-                onClick={onCheckNow}
-                className="btn-3d px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-45 text-white text-xs font-extrabold shadow-[0_3px_0_0_#3730a3] flex items-center gap-1.5 cursor-pointer"
-              >
-                <RefreshCw
-                  className={`w-3.5 h-3.5 ${updateState.status === 'checking' ? 'animate-spin' : ''}`}
-                />
-                Buscar actualizaciones
-              </button>
-            </div>
+            <button
+              type="button"
+              disabled={updateState.status === 'checking' || updateState.status === 'downloading'}
+              onClick={onCheckNow}
+              className="btn-3d px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-45 text-white text-xs font-extrabold shadow-[0_3px_0_0_#3730a3] flex items-center gap-1.5 cursor-pointer"
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${updateState.status === 'checking' ? 'animate-spin' : ''}`}
+              />
+              {t.checkNowBtn}
+            </button>
           </div>
         </div>
       </div>

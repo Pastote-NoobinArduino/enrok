@@ -1,9 +1,10 @@
-import { Course, LineSRSState, UserProgress, UserSettings } from '../types/chess';
+import { Course, Language, LineSRSState, UserProgress, UserSettings } from '../types/chess';
 
 const PROGRESS_KEY = 'gambitly_progress_v1';
 const CUSTOM_COURSES_KEY = 'gambitly_custom_courses_v1';
 
 export const DEFAULT_SETTINGS: UserSettings = {
+  language: 'es',
   notation: 'es',
   boardTheme: 'chessly',
   soundEnabled: true,
@@ -246,17 +247,17 @@ export interface RankInfo {
   piece: string;
 }
 
-const RANKS: Array<{ title: string; minXp: number; piece: string }> = [
-  { title: 'Peón Aprendiz', minXp: 0, piece: '♟' },
-  { title: 'Caballo Táctico', minXp: 250, piece: '♞' },
-  { title: 'Alfil Estratégico', minXp: 700, piece: '♝' },
-  { title: 'Torre de Club', minXp: 1500, piece: '♜' },
-  { title: 'Dama de Torneo', minXp: 3000, piece: '♛' },
-  { title: 'Maestro FIDE', minXp: 5500, piece: '♚' },
-  { title: 'Gran Maestro', minXp: 9000, piece: '👑' },
+const RANKS: Array<{ titleEs: string; titleEn: string; minXp: number; piece: string }> = [
+  { titleEs: 'Peón Aprendiz', titleEn: 'Apprentice Pawn', minXp: 0, piece: '♟' },
+  { titleEs: 'Caballo Táctico', titleEn: 'Tactical Knight', minXp: 250, piece: '♞' },
+  { titleEs: 'Alfil Estratégico', titleEn: 'Strategic Bishop', minXp: 700, piece: '♝' },
+  { titleEs: 'Torre de Club', titleEn: 'Club Rook', minXp: 1500, piece: '♜' },
+  { titleEs: 'Dama de Torneo', titleEn: 'Tournament Queen', minXp: 3000, piece: '♛' },
+  { titleEs: 'Maestro FIDE', titleEn: 'FIDE Master', minXp: 5500, piece: '♚' },
+  { titleEs: 'Gran Maestro', titleEn: 'Grandmaster', minXp: 9000, piece: '👑' },
 ];
 
-export function getRankInfo(xp: number): RankInfo {
+export function getRankInfo(xp: number, language: Language = 'es'): RankInfo {
   let idx = 0;
   for (let i = 0; i < RANKS.length; i++) {
     if (xp >= RANKS[i].minXp) idx = i;
@@ -264,7 +265,7 @@ export function getRankInfo(xp: number): RankInfo {
   const current = RANKS[idx];
   const next = RANKS[Math.min(RANKS.length - 1, idx + 1)];
   return {
-    title: current.title,
+    title: language === 'en' ? current.titleEn : current.titleEs,
     level: idx + 1,
     currentMinXp: current.minXp,
     nextLevelXp: next === current ? current.minXp + 3000 : next.minXp,
