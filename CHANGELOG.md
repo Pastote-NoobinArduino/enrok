@@ -2,7 +2,7 @@
 
 All notable changes to **Gambitly** are documented in this file.
 
-## [Unreleased]
+## [1.0.5] - 2026-12-31
 
 ### Performance
 - **Stockfish WASM CPU & RAM reduction:** Throttled UCI engine updates (~140ms) with lazy SAN conversion, added a 120-position LRU evaluation cache (instant zero-CPU `←`/`→` stepping), capped Hash to 8 MB, lowered default analysis to depth 13 / MultiPV 2, paused analysis when the window is hidden, and auto-terminated the Stockfish worker after 25s idle or when exiting training sessions to reclaim WASM RAM.
@@ -10,8 +10,13 @@ All notable changes to **Gambitly** are documented in this file.
 - **Smarter React & bundle performance:** Precomputed O(1) line move timelines, lazily built & cached move trees and repertoire maps, decoupled `ChessBoard` from Stockfish evaluation ticks, auto-suspended `AudioContext` after 4s of silence, debounced `localStorage` writes, lazy-loaded Training & PGN Studio chunks, and removed external Google Fonts requests for instant offline startup.
 - **Lighter Electron desktop runtime:** Made the `app://` protocol handler async with immutable asset caching, cached `package.json` config reads, disabled spellcheck/WebSQL/speech APIs, capped Chromium disk cache to 16 MB, and enforced background throttling.
 
+### Improved
+- **In-app release notes:** Cleaned up HTML/multi-version release notes formatting inside the desktop auto-updater dialog so every update shows a clear, readable list of changes.
+
 ### Changed
-- **Windows packaging reliability:** Replaced the self-extracting NSIS `Portable` `.exe` (which could hit `ENOENT` temp-folder deletion conflicts with antivirus scanners like Avast) with a clean no-install `.zip` archive alongside the recommended `Gambitly-Setup-x.x.x.exe` installer.
+- **Windows packaging reliability:** Replaced the self-extracting NSIS `Portable` `.exe` (which could hit `ENOENT` temp-folder deletion conflicts with antivirus scanners like Avast) with a clean no-install `.zip` archive (`Gambitly-1.0.5-win-x64.zip`) alongside the recommended `Gambitly-Setup-1.0.5.exe` installer.
+
+---
 
 ## [1.0.4] - 2026-12-31
 
