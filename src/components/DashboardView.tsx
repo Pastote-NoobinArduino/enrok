@@ -40,7 +40,7 @@ const ACCENT_RING: Record<string, string> = {
   violet: 'from-violet-500/20 via-purple-500/10 to-transparent border-violet-500/25',
 };
 
-export const DashboardView: React.FC<DashboardViewProps> = ({
+export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
   courses,
   progress,
   dueReviewCount,
@@ -90,10 +90,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   return (
     <main className="max-w-7xl mx-auto px-4 sm:px-6 py-7 space-y-8">
-      {/* Hero Section */}
-      <section className="relative rounded-3xl bg-gradient-to-br from-[#161E35] via-[#12182B] to-[#0E1322] border border-white/10 p-6 sm:p-8 overflow-hidden shadow-2xl">
-        <div className="absolute -top-24 -right-24 w-72 h-72 rounded-full bg-indigo-600/20 blur-3xl pointer-events-none" />
-        <div className="absolute -bottom-24 -left-16 w-72 h-72 rounded-full bg-emerald-500/15 blur-3xl pointer-events-none" />
+      {/* Hero Section (CSS radial-gradients instead of expensive blur-3xl GPU passes) */}
+      <section
+        className="relative rounded-3xl border border-white/10 p-6 sm:p-8 overflow-hidden shadow-2xl"
+        style={{
+          background:
+            'radial-gradient(circle at 92% 10%, rgba(79,70,229,0.22), transparent 42%), radial-gradient(circle at 8% 95%, rgba(16,185,129,0.16), transparent 42%), linear-gradient(135deg, #161E35 0%, #12182B 55%, #0E1322 100%)',
+        }}
+      >
 
         <div className="relative flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div className="space-y-3 max-w-2xl">
@@ -433,4 +437,4 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       </section>
     </main>
   );
-};
+});

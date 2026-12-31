@@ -3,6 +3,16 @@ import { EngineEvaluation, EngineLine } from '../types/chess';
 
 type EvalListener = (evaluation: EngineEvaluation) => void;
 
+interface RawEngineLine {
+  multipv: number;
+  depth: number;
+  scoreCp?: number;
+  mate?: number;
+  pvUci: string[];
+  pvKey: string;
+  pvSan?: string[];
+}
+
 function supportsWasm(): boolean {
   try {
     return (
@@ -19,7 +29,7 @@ function uciPvToSan(fen: string, pvUci: string[]): string[] {
   const sanList: string[] = [];
   try {
     const chess = new Chess(fen);
-    for (const uci of pvUci.slice(0, 10)) {
+    for (const uci of pvUci.slice(0, 8)) {
       if (uci.length < 4) break;
       const from = uci.slice(0, 2);
       const to = uci.slice(2, 4);
@@ -35,28 +45,101 @@ function uciPvToSan(fen: string, pvUci: string[]): string[] {
 }
 
 function eloToSkillLevel(elo: number): number {
-  // Map ~800..2400 Elo to Stockfish Skill Level 0..20
   const clamped = Math.max(800, Math.min(2400, elo));
   return Math.round(((clamped - 800) / 1600) * 20);
 }
 
+function makeCacheKey(fen: string, depth: number, multiPv: number): string {
+  const normalized = fen.split(' ').slice(0, 4).join(' ');
+  return `${normalized}|${depth}|${multiPv}`;
+}
+
 class StockfishController {
+  private static readonly IDLE_TERMINATE_MS = 25_000;
+  private static readonly EMIT_THROTTLE_MS = 140;
+  private static readonly CACHE_LIMIT = 120;
+
   private worker: Worker | null = null;
   private isUciReady = false;
   private readyResolvers: Array<() => void> = [];
   private initPromise: Promise<void> | null = null;
 
   private activeFen = '';
+  private activeCacheKey = '';
   private activeTurn: 'w' | 'b' = 'w';
   private isAnalyzing = false;
-  private currentLines: Map<number, EngineLine> = new Map();
+  private rawLines: Map<number, RawEngineLine> = new Map();
   private currentDepth = 0;
   private currentNps = 0;
   private evalListener: EvalListener | null = null;
   private pendingBotResolve: ((uciMove: string | null) => void) | null = null;
   private searchToken = 0;
 
+  private lastSkillLevel: number | null = null;
+  private lastMultiPv: number | null = null;
+
+  private emitTimer: ReturnType<typeof setTimeout> | null = null;
+  private idleTimer: ReturnType<typeof setTimeout> | null = null;
+  private evalCache: Map<string, EngineEvaluation> = new Map();
+
+  constructor() {
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) {
+          this.stop();
+        }
+      });
+    }
+  }
+
+  private clearEmitTimer(): void {
+    if (this.emitTimer !== null) {
+      clearTimeout(this.emitTimer);
+      this.emitTimer = null;
+    }
+  }
+
+  private clearIdleTimer(): void {
+    if (this.idleTimer !== null) {
+      clearTimeout(this.idleTimer);
+      this.idleTimer = null;
+    }
+  }
+
+  private scheduleIdleTerminate(): void {
+    this.clearIdleTimer();
+    if (!this.worker) return;
+    this.idleTimer = setTimeout(() => {
+      if (!this.isAnalyzing && !this.pendingBotResolve) {
+        this.terminate();
+      }
+    }, StockfishController.IDLE_TERMINATE_MS);
+  }
+
+  private cacheGet(key: string): EngineEvaluation | null {
+    const hit = this.evalCache.get(key);
+    if (!hit) return null;
+    // Refresh LRU order
+    this.evalCache.delete(key);
+    this.evalCache.set(key, hit);
+    return hit;
+  }
+
+  private cacheSet(key: string, value: EngineEvaluation): void {
+    if (!key) return;
+    if (this.evalCache.has(key)) {
+      this.evalCache.delete(key);
+    } else if (this.evalCache.size >= StockfishController.CACHE_LIMIT) {
+      const oldestKey = this.evalCache.keys().next().value;
+      if (oldestKey !== undefined) {
+        this.evalCache.delete(oldestKey);
+      }
+    }
+    this.evalCache.set(key, value);
+  }
+
   private ensureWorker(): Promise<void> {
+    this.clearIdleTimer();
     if (this.initPromise) return this.initPromise;
 
     this.initPromise = new Promise<void>((resolve, reject) => {
@@ -69,6 +152,8 @@ class StockfishController {
         try {
           const worker = new Worker(url);
           this.worker = worker;
+          this.lastSkillLevel = null;
+          this.lastMultiPv = null;
 
           worker.onerror = () => {
             if (!this.isUciReady && allowFallback) {
@@ -88,6 +173,7 @@ class StockfishController {
           if (allowFallback) {
             startWorker('/stockfish/stockfish.js', false);
           } else {
+            this.initPromise = null;
             reject(err);
           }
         }
@@ -111,9 +197,24 @@ class StockfishController {
     });
   }
 
+  private setEngineOptions(skillLevel: number, multiPv: number): void {
+    if (!this.worker) return;
+    if (this.lastSkillLevel !== skillLevel) {
+      this.worker.postMessage(`setoption name Skill Level value ${skillLevel}`);
+      this.lastSkillLevel = skillLevel;
+    }
+    if (this.lastMultiPv !== multiPv) {
+      this.worker.postMessage(`setoption name MultiPV value ${multiPv}`);
+      this.lastMultiPv = multiPv;
+    }
+  }
+
   private handleMessage(line: string, onUciOk: () => void) {
     if (line === 'uciok') {
       this.isUciReady = true;
+      // Keep WASM memory & thread footprint minimal
+      this.worker?.postMessage('setoption name Hash value 8');
+      this.worker?.postMessage('setoption name Threads value 1');
       onUciOk();
       return;
     }
@@ -132,12 +233,19 @@ class StockfishController {
         const cb = this.pendingBotResolve;
         this.pendingBotResolve = null;
         cb(bestUci);
+        this.scheduleIdleTerminate();
         return;
       }
 
       if (this.isAnalyzing) {
         this.isAnalyzing = false;
-        this.emitUpdate(bestUci ?? undefined);
+        this.clearEmitTimer();
+        const finalEval = this.buildEvaluation(bestUci ?? undefined);
+        if (finalEval.lines.length > 0 && this.activeCacheKey) {
+          this.cacheSet(this.activeCacheKey, finalEval);
+        }
+        this.evalListener?.(finalEval);
+        this.scheduleIdleTerminate();
       }
       return;
     }
@@ -156,8 +264,8 @@ class StockfishController {
       const multipv = multiPvMatch ? parseInt(multiPvMatch[1], 10) : 1;
       const nps = npsMatch ? parseInt(npsMatch[1], 10) : this.currentNps;
       const pvUci = pvMatch[1].trim().split(/\s+/);
+      const pvKey = pvUci.slice(0, 8).join(' ');
 
-      // Flip sign when Black is to move so scores are ALWAYS from White's perspective
       const sign = this.activeTurn === 'b' ? -1 : 1;
       const scoreCp = cpMatch ? parseInt(cpMatch[1], 10) * sign : undefined;
       const mate = mateMatch ? parseInt(mateMatch[1], 10) * sign : undefined;
@@ -165,35 +273,58 @@ class StockfishController {
       this.currentDepth = Math.max(this.currentDepth, depth);
       this.currentNps = nps;
 
-      const parsedLine: EngineLine = {
+      // Reuse already-converted SAN if the PV prefix did not change
+      const prev = this.rawLines.get(multipv);
+      const reusedSan = prev && prev.pvKey === pvKey ? prev.pvSan : undefined;
+
+      this.rawLines.set(multipv, {
         multipv,
         depth,
         scoreCp,
         mate,
         pvUci,
-        pvSan: uciPvToSan(this.activeFen, pvUci),
-      };
+        pvKey,
+        pvSan: reusedSan,
+      });
 
-      this.currentLines.set(multipv, parsedLine);
-      this.emitUpdate();
+      this.scheduleEmit();
     }
   }
 
-  private emitUpdate(finalBestMove?: string) {
-    if (!this.evalListener) return;
-    const sortedLines = Array.from(this.currentLines.values()).sort(
-      (a, b) => a.multipv - b.multipv
-    );
-    const bestMoveUci = finalBestMove ?? sortedLines[0]?.pvUci[0];
+  private scheduleEmit(): void {
+    if (this.emitTimer !== null) return;
+    this.emitTimer = setTimeout(() => {
+      this.emitTimer = null;
+      if (!this.isAnalyzing || !this.evalListener) return;
+      this.evalListener(this.buildEvaluation());
+    }, StockfishController.EMIT_THROTTLE_MS);
+  }
 
-    this.evalListener({
+  private buildEvaluation(finalBestMove?: string): EngineEvaluation {
+    const rawSorted = Array.from(this.rawLines.values()).sort((a, b) => a.multipv - b.multipv);
+    const lines: EngineLine[] = rawSorted.map((raw) => {
+      if (!raw.pvSan) {
+        raw.pvSan = uciPvToSan(this.activeFen, raw.pvUci);
+      }
+      return {
+        multipv: raw.multipv,
+        depth: raw.depth,
+        scoreCp: raw.scoreCp,
+        mate: raw.mate,
+        pvUci: raw.pvUci,
+        pvSan: raw.pvSan,
+      };
+    });
+    const bestMoveUci = finalBestMove ?? lines[0]?.pvUci[0];
+
+    return {
       fen: this.activeFen,
       depth: this.currentDepth,
       nps: this.currentNps,
-      lines: sortedLines,
+      lines,
       bestMoveUci,
       isThinking: this.isAnalyzing,
-    });
+    };
   }
 
   public async analyze(
@@ -201,11 +332,60 @@ class StockfishController {
     options: { depth?: number; multiPv?: number },
     onUpdate: EvalListener
   ): Promise<void> {
+    const depth = Math.max(8, Math.min(20, options.depth ?? 13));
+    const multiPv = Math.max(1, Math.min(3, options.multiPv ?? 2));
+    const cacheKey = makeCacheKey(fen, depth, multiPv);
+
+    // Zero-CPU instant return for already-analyzed positions (e.g. stepping ← / →)
+    const cached = this.cacheGet(cacheKey);
+    if (cached) {
+      this.stop();
+      onUpdate({ ...cached, fen, isThinking: false });
+      return;
+    }
+
+    // Check terminal positions BEFORE allocating or waking Stockfish WASM
+    const checkChess = new Chess(fen);
+    if (checkChess.isGameOver()) {
+      this.stop();
+      const terminalEval: EngineEvaluation = {
+        fen,
+        depth: 0,
+        nps: 0,
+        lines: checkChess.isCheckmate()
+          ? [
+              {
+                multipv: 1,
+                depth: 0,
+                mate: checkChess.turn() === 'w' ? -1 : 1,
+                pvUci: [],
+                pvSan: ['#'],
+              },
+            ]
+          : [
+              {
+                multipv: 1,
+                depth: 0,
+                scoreCp: 0,
+                pvUci: [],
+                pvSan: ['½-½'],
+              },
+            ],
+        isThinking: false,
+      };
+      this.cacheSet(cacheKey, terminalEval);
+      onUpdate(terminalEval);
+      return;
+    }
+
+    if (typeof document !== 'undefined' && document.hidden) {
+      return;
+    }
+
     const token = ++this.searchToken;
     await this.ensureWorker();
     if (!this.worker || token !== this.searchToken) return;
 
-    // Cancel any ongoing bot request or previous analysis
     if (this.pendingBotResolve) {
       const cb = this.pendingBotResolve;
       this.pendingBotResolve = null;
@@ -213,59 +393,30 @@ class StockfishController {
     }
 
     this.isAnalyzing = false;
+    this.clearEmitTimer();
     this.worker.postMessage('stop');
     await this.waitReady();
     if (!this.worker || token !== this.searchToken) return;
 
-    // Check if position is already checkmate or stalemate
-    const checkChess = new Chess(fen);
-    if (checkChess.isGameOver()) {
-      const mateVal = checkChess.isCheckmate() ? (checkChess.turn() === 'w' ? -0 : 0) : undefined;
-      onUpdate({
-        fen,
-        depth: 0,
-        nps: 0,
-        lines:
-          checkChess.isCheckmate()
-            ? [
-                {
-                  multipv: 1,
-                  depth: 0,
-                  mate: checkChess.turn() === 'w' ? -1 : 1,
-                  pvUci: [],
-                  pvSan: ['#'],
-                },
-              ]
-            : [
-                {
-                  multipv: 1,
-                  depth: 0,
-                  scoreCp: mateVal ?? 0,
-                  pvUci: [],
-                  pvSan: ['½-½'],
-                },
-              ],
-        isThinking: false,
-      });
-      return;
-    }
-
-    const depth = Math.max(8, Math.min(22, options.depth ?? 16));
-    const multiPv = Math.max(1, Math.min(4, options.multiPv ?? 3));
-
     this.activeFen = fen;
+    this.activeCacheKey = cacheKey;
     this.activeTurn = checkChess.turn();
-    this.currentLines.clear();
+    this.rawLines.clear();
     this.currentDepth = 0;
     this.currentNps = 0;
     this.evalListener = onUpdate;
     this.isAnalyzing = true;
 
-    this.worker.postMessage('setoption name Skill Level value 20');
-    this.worker.postMessage(`setoption name MultiPV value ${multiPv}`);
+    this.setEngineOptions(20, multiPv);
     this.worker.postMessage(`position fen ${fen}`);
 
-    this.emitUpdate();
+    onUpdate({
+      fen,
+      depth: 0,
+      nps: 0,
+      lines: [],
+      isThinking: true,
+    });
     this.worker.postMessage(`go depth ${depth}`);
   }
 
@@ -273,21 +424,22 @@ class StockfishController {
     fen: string,
     options: { elo?: number; movetimeMs?: number } = {}
   ): Promise<string | null> {
+    const chess = new Chess(fen);
+    if (chess.isGameOver()) return null;
+
     const token = ++this.searchToken;
     await this.ensureWorker();
     if (!this.worker || token !== this.searchToken) return null;
 
     this.isAnalyzing = false;
+    this.clearEmitTimer();
     this.worker.postMessage('stop');
     await this.waitReady();
     if (!this.worker || token !== this.searchToken) return null;
 
-    const chess = new Chess(fen);
-    if (chess.isGameOver()) return null;
-
     const elo = options.elo ?? 1400;
     const skill = eloToSkillLevel(elo);
-    const movetime = options.movetimeMs ?? (elo < 1200 ? 250 : elo < 1700 ? 450 : 750);
+    const movetime = options.movetimeMs ?? (elo < 1200 ? 220 : elo < 1700 ? 380 : 620);
 
     return new Promise<string | null>((resolve) => {
       if (!this.worker || token !== this.searchToken) {
@@ -295,8 +447,7 @@ class StockfishController {
         return;
       }
       this.pendingBotResolve = resolve;
-      this.worker.postMessage(`setoption name Skill Level value ${skill}`);
-      this.worker.postMessage('setoption name MultiPV value 1');
+      this.setEngineOptions(skill, 1);
       this.worker.postMessage(`position fen ${fen}`);
       this.worker.postMessage(`go movetime ${movetime}`);
     });
@@ -305,6 +456,7 @@ class StockfishController {
   public stop(): void {
     this.searchToken++;
     this.isAnalyzing = false;
+    this.clearEmitTimer();
     if (this.pendingBotResolve) {
       const cb = this.pendingBotResolve;
       this.pendingBotResolve = null;
@@ -312,7 +464,31 @@ class StockfishController {
     }
     if (this.worker) {
       this.worker.postMessage('stop');
+      this.scheduleIdleTerminate();
     }
+  }
+
+  /** Immediately terminates the Stockfish Web Worker to free all WASM memory. */
+  public terminate(): void {
+    this.searchToken++;
+    this.isAnalyzing = false;
+    this.clearEmitTimer();
+    this.clearIdleTimer();
+    if (this.pendingBotResolve) {
+      const cb = this.pendingBotResolve;
+      this.pendingBotResolve = null;
+      cb(null);
+    }
+    const resolvers = this.readyResolvers.splice(0, this.readyResolvers.length);
+    resolvers.forEach((r) => r());
+    if (this.worker) {
+      this.worker.terminate();
+      this.worker = null;
+    }
+    this.initPromise = null;
+    this.isUciReady = false;
+    this.lastSkillLevel = null;
+    this.lastMultiPv = null;
   }
 }
 

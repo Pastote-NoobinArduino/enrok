@@ -46,7 +46,7 @@
           ]
         },
         {
-          "target": "portable",
+          "target": "zip",
           "arch": [
             "x64"
           ]
@@ -61,8 +61,8 @@
       "shortcutName": "Gambitly",
       "artifactName": "${productName}-Setup-${version}.${ext}"
     },
-    "portable": {
-      "artifactName": "${productName}-Portable-${version}.${ext}"
+    "zip": {
+      "artifactName": "${productName}-${version}-win-x64.${ext}"
     }
   },
   "keywords": [],

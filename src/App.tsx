@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BUILTIN_COURSES } from './data/courses';
 import {
   Course,
@@ -25,12 +25,13 @@ import {
 import { TopBar } from './components/TopBar';
 import { DashboardView } from './components/DashboardView';
 import { CoursePathView } from './components/CoursePathView';
-import {
-  SessionQueueItem,
-  TrainingSessionView,
-} from './components/TrainingSessionView';
-import { PgnModal } from './components/PgnModal';
+import type { SessionQueueItem } from './components/TrainingSessionView';
 import { UpdateModal, useGambitlyUpdater } from './components/UpdateModal';
+
+const TrainingSessionView = lazy(() => import('./components/TrainingSessionView'));
+const PgnModal = lazy(() =>
+  import('./components/PgnModal').then((m) => ({ default: m.PgnModal }))
+);
 
 type ScreenState =
   | { view: 'dashboard' }
@@ -80,45 +81,82 @@ export const App: React.FC = () => {
     [customCourses, lang]
   );
 
-  // Persist progress & sync sound setting
+  // Sync sound enabled immediately
   useEffect(() => {
-    saveProgress(progress);
     soundEngine.setEnabled(progress.settings.soundEnabled);
+  }, [progress.settings.soundEnabled]);
+
+  // Debounced localStorage writes (skips initial mount write, flushes on close so zero progress is lost)
+  const progressRef = useRef(progress);
+  const progressMountedRef = useRef(false);
+  const progressDirtyRef = useRef(false);
+  progressRef.current = progress;
+
+  useEffect(() => {
+    if (!progressMountedRef.current) {
+      progressMountedRef.current = true;
+      return;
+    }
+    progressDirtyRef.current = true;
+    const timer = window.setTimeout(() => {
+      saveProgress(progressRef.current);
+      progressDirtyRef.current = false;
+    }, 350);
+    return () => window.clearTimeout(timer);
   }, [progress]);
 
   useEffect(() => {
+    const flush = () => {
+      if (progressDirtyRef.current) {
+        saveProgress(progressRef.current);
+        progressDirtyRef.current = false;
+      }
+    };
+    window.addEventListener('beforeunload', flush);
+    window.addEventListener('pagehide', flush);
+    return () => {
+      window.removeEventListener('beforeunload', flush);
+      window.removeEventListener('pagehide', flush);
+      flush();
+    };
+  }, []);
+
+  const customMountedRef = useRef(false);
+  useEffect(() => {
+    if (!customMountedRef.current) {
+      customMountedRef.current = true;
+      return;
+    }
     saveCustomCourses(customCourses);
   }, [customCourses]);
 
   const dueReviewEntries = useMemo(
     () => getDueReviewLines(progress, allCourses),
-    [progress, allCourses]
+    [progress.lineProgress, allCourses]
   );
 
-  const handleUpdateSettings = (patch: Partial<UserSettings>) => {
+  const handleUpdateSettings = useCallback((patch: Partial<UserSettings>) => {
     setProgress((prev) => ({
       ...prev,
       settings: { ...prev.settings, ...patch },
     }));
-  };
+  }, []);
 
-  const handleResetProgress = () => {
+  const handleResetProgress = useCallback(() => {
     setProgress(createInitialProgress());
-  };
+  }, []);
 
-  const handleImportCourse = (course: Course) => {
+  const handleImportCourse = useCallback((course: Course) => {
     setCustomCourses((prev) => [course, ...prev]);
     setScreen({ view: 'course', courseId: course.id });
-  };
+  }, []);
 
-  const handleDeleteCustomCourse = (courseId: string) => {
+  const handleDeleteCustomCourse = useCallback((courseId: string) => {
     setCustomCourses((prev) => prev.filter((c) => c.id !== courseId));
-    if (screen.view === 'course' && screen.courseId === courseId) {
-      setScreen({ view: 'dashboard' });
-    }
-  };
+    setScreen((prev) => (prev.view === 'course' && prev.courseId === courseId ? { view: 'dashboard' } : prev));
+  }, []);
 
-  const startLesson = (course: Course, lesson: Lesson, mode: 'learn' | 'drill') => {
+  const startLesson = useCallback((course: Course, lesson: Lesson, mode: 'learn' | 'drill') => {
     setScreen({
       view: 'train',
       courseId: course.id,
@@ -132,9 +170,9 @@ export const App: React.FC = () => {
       sessionKind: 'lesson',
       sessionKey: Date.now(),
     });
-  };
+  }, []);
 
-  const startFullCourseDrill = (course: Course) => {
+  const startFullCourseDrill = useCallback((course: Course) => {
     const allLines = getAllCourseLines(course);
     setScreen({
       view: 'train',
@@ -148,9 +186,9 @@ export const App: React.FC = () => {
       sessionKind: 'marathon',
       sessionKey: Date.now(),
     });
-  };
+  }, []);
 
-  const openExplorer = (course: Course) => {
+  const openExplorer = useCallback((course: Course) => {
     const allLines = getAllCourseLines(course);
     setScreen({
       view: 'train',
@@ -164,9 +202,9 @@ export const App: React.FC = () => {
       sessionKind: 'explorer',
       sessionKey: Date.now(),
     });
-  };
+  }, []);
 
-  const startSrsReview = () => {
+  const startSrsReview = useCallback(() => {
     if (dueReviewEntries.length === 0) return;
     const batch = dueReviewEntries.slice(0, 12);
     const queueIds = batch.map((item) => ({
@@ -184,32 +222,61 @@ export const App: React.FC = () => {
       sessionKind: 'srs',
       sessionKey: Date.now(),
     });
-  };
+  }, [dueReviewEntries]);
 
-  const handleRecordLineComplete = (
-    courseId: string,
-    lessonId: string,
-    lineId: string,
-    mistakes: number,
-    xpDelta: number
-  ) => {
-    setProgress((prev) => {
-      const withSrs = updateLineSRS(prev, courseId, lessonId, lineId, mistakes);
-      return applyXpAndStreak(withSrs, xpDelta);
-    });
-  };
+  const handleRecordLineComplete = useCallback(
+    (courseId: string, lessonId: string, lineId: string, mistakes: number, xpDelta: number) => {
+      setProgress((prev) => {
+        const withSrs = updateLineSRS(prev, courseId, lessonId, lineId, mistakes);
+        return applyXpAndStreak(withSrs, xpDelta);
+      });
+    },
+    []
+  );
 
-  const handleRecordLessonComplete = (
-    lessonId: string,
-    mode: 'learn' | 'drill',
-    accuracy: number,
-    bonusXp: number
-  ) => {
-    setProgress((prev) => {
-      const withLesson = recordLessonOutcome(prev, lessonId, mode, accuracy);
-      return applyXpAndStreak(withLesson, bonusXp);
-    });
-  };
+  const handleRecordLessonComplete = useCallback(
+    (lessonId: string, mode: 'learn' | 'drill', accuracy: number, bonusXp: number) => {
+      setProgress((prev) => {
+        const withLesson = recordLessonOutcome(prev, lessonId, mode, accuracy);
+        return applyXpAndStreak(withLesson, bonusXp);
+      });
+    },
+    []
+  );
+
+  const handleGoHome = useCallback(() => setScreen({ view: 'dashboard' }), []);
+  const handleSelectCourse = useCallback(
+    (courseId: string) => setScreen({ view: 'course', courseId }),
+    []
+  );
+  const handleQuickDrillCourse = useCallback(
+    (courseId: string) => {
+      const c = allCourses.find((item) => item.id === courseId);
+      if (c) {
+        const firstLesson = c.units[0]?.lessons[0];
+        if (firstLesson) startLesson(c, firstLesson, 'drill');
+      }
+    },
+    [allCourses, startLesson]
+  );
+  const handleOpenPgnImport = useCallback(
+    () => setPgnModal({ open: true, tab: 'import' }),
+    []
+  );
+  const handleOpenPgnExport = useCallback(
+    (courseId: string) => setPgnModal({ open: true, tab: 'export', exportCourseId: courseId }),
+    []
+  );
+  const handleOpenUpdates = useCallback(() => {
+    setUpdateModalOpen(true);
+    updater.checkNow();
+  }, [updater.checkNow]);
+  const handleToggleUnlockAll = useCallback(() => {
+    setProgress((prev) => ({
+      ...prev,
+      settings: { ...prev.settings, unlockAllUnits: !prev.settings.unlockAllUnits },
+    }));
+  }, []);
 
   const selectedCourse =
     screen.view === 'course'
@@ -272,7 +339,7 @@ export const App: React.FC = () => {
     if (idx < 0 || idx + 1 >= flat.length) return undefined;
     const nextLesson = flat[idx + 1];
     return () => startLesson(resolvedTraining.course, nextLesson, 'learn');
-  }, [resolvedTraining]);
+  }, [resolvedTraining, startLesson]);
 
   return (
     <div className="min-h-screen bg-[#0B0F19] text-slate-100 flex flex-col">
@@ -284,13 +351,10 @@ export const App: React.FC = () => {
         hasUpdateReady={
           updater.updateState.status === 'available' || updater.updateState.status === 'downloaded'
         }
-        onGoHome={() => setScreen({ view: 'dashboard' })}
+        onGoHome={handleGoHome}
         onStartSrsReview={startSrsReview}
-        onOpenPgnModal={() => setPgnModal({ open: true, tab: 'import' })}
-        onOpenUpdates={() => {
-          setUpdateModalOpen(true);
-          updater.checkNow();
-        }}
+        onOpenPgnModal={handleOpenPgnImport}
+        onOpenUpdates={handleOpenUpdates}
         onUpdateSettings={handleUpdateSettings}
         onResetProgress={handleResetProgress}
       />
@@ -301,16 +365,10 @@ export const App: React.FC = () => {
             courses={allCourses}
             progress={progress}
             dueReviewCount={dueReviewEntries.length}
-            onSelectCourse={(courseId) => setScreen({ view: 'course', courseId })}
-            onQuickDrillCourse={(courseId) => {
-              const c = allCourses.find((item) => item.id === courseId);
-              if (c) {
-                const firstLesson = c.units[0]?.lessons[0];
-                if (firstLesson) startLesson(c, firstLesson, 'drill');
-              }
-            }}
+            onSelectCourse={handleSelectCourse}
+            onQuickDrillCourse={handleQuickDrillCourse}
             onStartSrsReview={startSrsReview}
-            onOpenPgnModal={() => setPgnModal({ open: true, tab: 'import' })}
+            onOpenPgnModal={handleOpenPgnImport}
             onDeleteCustomCourse={handleDeleteCustomCourse}
           />
         )}
@@ -319,67 +377,77 @@ export const App: React.FC = () => {
           <CoursePathView
             course={selectedCourse}
             progress={progress}
-            onBack={() => setScreen({ view: 'dashboard' })}
+            onBack={handleGoHome}
             onStartLesson={startLesson}
             onStartFullCourseDrill={startFullCourseDrill}
             onOpenExplorer={openExplorer}
-            onOpenExportPgn={(courseId) =>
-              setPgnModal({ open: true, tab: 'export', exportCourseId: courseId })
-            }
-            onToggleUnlockAll={() =>
-              handleUpdateSettings({ unlockAllUnits: !progress.settings.unlockAllUnits })
-            }
+            onOpenExportPgn={handleOpenPgnExport}
+            onToggleUnlockAll={handleToggleUnlockAll}
           />
         )}
 
         {screen.view === 'train' && resolvedTraining && (
-          <TrainingSessionView
-            key={screen.sessionKey}
-            course={resolvedTraining.course}
-            lesson={resolvedTraining.lesson}
-            initialMode={screen.mode}
-            initialQueue={resolvedTraining.queue}
-            sessionTitle={resolvedTraining.title}
-            progress={progress}
-            onExit={() =>
-              setScreen(
-                screen.mode === 'srs'
-                  ? { view: 'dashboard' }
-                  : { view: 'course', courseId: resolvedTraining.course.id }
-              )
+          <Suspense
+            fallback={
+              <div className="max-w-7xl mx-auto px-6 py-16 text-center text-sm text-slate-400">
+                Loading…
+              </div>
             }
-            onSwitchMode={(newMode) =>
-              setScreen((prev) => (prev.view === 'train' ? { ...prev, mode: newMode } : prev))
-            }
-            onRecordLineComplete={handleRecordLineComplete}
-            onRecordLessonComplete={handleRecordLessonComplete}
-            onUpdateSettings={handleUpdateSettings}
-            onNextLesson={nextLessonHandler}
-          />
+          >
+            <TrainingSessionView
+              key={screen.sessionKey}
+              course={resolvedTraining.course}
+              lesson={resolvedTraining.lesson}
+              initialMode={screen.mode}
+              initialQueue={resolvedTraining.queue}
+              sessionTitle={resolvedTraining.title}
+              progress={progress}
+              onExit={() =>
+                setScreen(
+                  screen.mode === 'srs'
+                    ? { view: 'dashboard' }
+                    : { view: 'course', courseId: resolvedTraining.course.id }
+                )
+              }
+              onSwitchMode={(newMode) =>
+                setScreen((prev) => (prev.view === 'train' ? { ...prev, mode: newMode } : prev))
+              }
+              onRecordLineComplete={handleRecordLineComplete}
+              onRecordLessonComplete={handleRecordLessonComplete}
+              onUpdateSettings={handleUpdateSettings}
+              onNextLesson={nextLessonHandler}
+            />
+          </Suspense>
         )}
       </div>
 
-      <PgnModal
-        open={pgnModal.open}
-        initialTab={pgnModal.tab}
-        initialExportCourseId={pgnModal.exportCourseId}
-        courses={allCourses}
-        language={lang}
-        onClose={() => setPgnModal((prev) => ({ ...prev, open: false }))}
-        onImportCourse={handleImportCourse}
-      />
+      {pgnModal.open && (
+        <Suspense fallback={null}>
+          <PgnModal
+            open={pgnModal.open}
+            initialTab={pgnModal.tab}
+            initialExportCourseId={pgnModal.exportCourseId}
+            courses={allCourses}
+            language={lang}
+            onClose={() => setPgnModal((prev) => ({ ...prev, open: false }))}
+            onImportCourse={handleImportCourse}
+          />
+        </Suspense>
+      )}
 
-      <UpdateModal
-        open={updateModalOpen}
-        onClose={() => setUpdateModalOpen(false)}
-        language={lang}
-        updateState={updater.updateState}
-        appInfo={updater.appInfo}
-        onCheckNow={updater.checkNow}
-        onDownloadNow={updater.downloadNow}
-        onInstallNow={updater.installNow}
-        onOpenReleases={updater.openReleases}
-      />
+      {updateModalOpen && (
+        <UpdateModal
+          open={updateModalOpen}
+          onClose={() => setUpdateModalOpen(false)}
+          language={lang}
+          updateState={updater.updateState}
+          appInfo={updater.appInfo}
+          onCheckNow={updater.checkNow}
+          onDownloadNow={updater.downloadNow}
+          onInstallNow={updater.installNow}
+          onOpenReleases={updater.openReleases}
+        />
+      )}
     </div>
   );
 };

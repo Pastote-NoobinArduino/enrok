@@ -87,6 +87,23 @@ interface TrainingSessionViewProps {
   onNextLesson?: () => void;
 }
 
+const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+
+const EMPTY_REPERTOIRE_MAP = new Map<string, Set<string>>();
+
+const EMPTY_MOVE_TREE: MoveTreeNode = {
+  id: 'root',
+  ply: 0,
+  san: 'Inicio',
+  uci: '',
+  fen: START_FEN,
+  from: '',
+  to: '',
+  lineIds: [],
+  children: [],
+  isMainline: true,
+};
+
 function playMoveSound(move: { captured?: string; san: string }) {
   if (move.san.includes('+') || move.san.includes('#')) {
     soundEngine.playCheck();
@@ -159,15 +176,15 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
     );
   }, [initialQueue]);
 
-  // Explorer & Sparring free board state
-  const [explorerHistory, setExplorerHistory] = useState<Array<{ fen: string; san?: string; from?: string; to?: string; comment?: string }>>([
-    { fen: new Chess().fen() },
+  // Explorer & Sparring free board state (avoid calling new Chess() on every render!)
+  const [explorerHistory, setExplorerHistory] = useState<Array<{ fen: string; san?: string; from?: string; to?: string; comment?: string }>>(() => [
+    { fen: START_FEN },
   ]);
   const [explorerCursor, setExplorerCursor] = useState(0);
 
-  const [sparringStartFen, setSparringStartFen] = useState<string>(new Chess().fen());
-  const [sparringHistory, setSparringHistory] = useState<Array<{ fen: string; san?: string; from?: string; to?: string }>>([
-    { fen: new Chess().fen() },
+  const [sparringStartFen, setSparringStartFen] = useState<string>(START_FEN);
+  const [sparringHistory, setSparringHistory] = useState<Array<{ fen: string; san?: string; from?: string; to?: string }>>(() => [
+    { fen: START_FEN },
   ]);
   const [sparringCursor, setSparringCursor] = useState(0);
   const [botThinking, setBotThinking] = useState(false);
@@ -183,14 +200,18 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
   const activeColor: PieceColor = activeItem?.color ?? course.color;
   const orientation: PieceColor = flipped ? (activeColor === 'w' ? 'b' : 'w') : activeColor;
 
-  // Course-wide repertoire lookup for smart alternative variation detection
-  const courseRepertoireMap = useMemo(() => buildCourseRepertoireMap(course), [course]);
+  // Lazy repertoire lookup: only built when actually in Drill / SRS mode (and cached per Course)
+  const courseRepertoireMap = useMemo(
+    () => (mode === 'drill' || mode === 'srs' ? buildCourseRepertoireMap(course) : EMPTY_REPERTOIRE_MAP),
+    [course, mode]
+  );
 
-  // Build move tree for Explorer mode
+  // Lazy move tree: only built when Explorer mode is active
   const courseTree = useMemo(() => {
+    if (mode !== 'explorer') return EMPTY_MOVE_TREE;
     const lines = lesson ? lesson.lines : getAllCourseLines(course).map((x) => x.line);
     return buildMoveTree(lines);
-  }, [course, lesson]);
+  }, [course, lesson, mode]);
 
   // Sync mode changes from props
   useEffect(() => {
@@ -198,107 +219,107 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
     setEngineEnabled(initialMode === 'explorer');
   }, [initialMode]);
 
-  // Compute live state (at `ply`) AND inspected board state (at `viewPly`) for Learn / Drill / SRS
-  const lineBoardState = useMemo(() => {
+  // Precompute the ENTIRE line timeline ONCE per line so stepping ← / → or advancing ply is O(1) with zero new Chess()!
+  const lineTimeline = useMemo(() => {
     if (!activeItem) {
-      const startFen = new Chess().fen();
       return {
-        fen: startFen,
-        viewFen: startFen,
-        turn: 'w' as PieceColor,
-        lastMove: null as { from: string; to: string } | null,
-        viewLastMove: null as { from: string; to: string } | null,
-        viewMoveInfo: null as {
-          ply: number;
-          san: string;
-          byColor: PieceColor;
-          comment?: string;
-          arrows?: BoardArrow[];
-        } | null,
-        expectedMove: null as {
-          san: string;
-          from: string;
-          to: string;
-          promotion?: string;
-          comment?: string;
-          arrows?: BoardArrow[];
-        } | null,
-        playedMoves: [] as Array<{ san: string; captured?: string; comment?: string }>,
+        fens: [START_FEN],
+        turns: ['w' as PieceColor],
+        lastMoves: [null as { from: string; to: string } | null],
+        moveInfos: [
+          null as {
+            ply: number;
+            san: string;
+            byColor: PieceColor;
+            comment?: string;
+            arrows?: BoardArrow[];
+          } | null,
+        ],
+        expectedAtPly: [
+          null as {
+            san: string;
+            from: string;
+            to: string;
+            promotion?: string;
+            comment?: string;
+            arrows?: BoardArrow[];
+          } | null,
+        ],
+        playedMovesAll: [] as Array<{ san: string; captured?: string; comment?: string }>,
       };
     }
 
     const chess = new Chess(activeItem.line.startFen);
-    let lastMove: { from: string; to: string } | null = null;
-    let viewFen = chess.fen();
-    let viewLastMove: { from: string; to: string } | null = null;
-    let viewMoveInfo: {
+    const fens: string[] = [chess.fen()];
+    const turns: PieceColor[] = [chess.turn()];
+    const lastMoves: Array<{ from: string; to: string } | null> = [null];
+    const moveInfos: Array<{
       ply: number;
       san: string;
       byColor: PieceColor;
       comment?: string;
       arrows?: BoardArrow[];
-    } | null = null;
-    const playedMoves: Array<{ san: string; captured?: string; comment?: string }> = [];
-
-    const clampedPly = Math.min(ply, activeItem.line.moves.length);
-    const clampedViewPly = Math.min(viewPly, clampedPly);
-
-    for (let i = 0; i < clampedPly; i++) {
-      const m = activeItem.line.moves[i];
-      const moverColor = chess.turn();
-      const played = chess.move(m.san);
-      if (!played) break;
-      lastMove = { from: played.from, to: played.to };
-      playedMoves.push({ san: played.san, captured: played.captured, comment: m.comment });
-      if (i + 1 === clampedViewPly) {
-        viewFen = chess.fen();
-        viewLastMove = { from: played.from, to: played.to };
-        viewMoveInfo = {
-          ply: i + 1,
-          san: played.san,
-          byColor: moverColor,
-          comment: m.comment,
-          arrows: m.arrows,
-        };
-      }
-    }
-
-    let expectedMove: {
+    } | null> = [null];
+    const expectedAtPly: Array<{
       san: string;
       from: string;
       to: string;
       promotion?: string;
       comment?: string;
       arrows?: BoardArrow[];
-    } | null = null;
+    } | null> = [];
+    const playedMovesAll: Array<{ san: string; captured?: string; comment?: string }> = [];
 
-    if (clampedPly < activeItem.line.moves.length) {
-      const nextAnnotated = activeItem.line.moves[clampedPly];
-      const probe = new Chess(chess.fen());
-      const verbose = probe.move(nextAnnotated.san);
-      if (verbose) {
-        expectedMove = {
-          san: verbose.san,
-          from: verbose.from,
-          to: verbose.to,
-          promotion: verbose.promotion,
-          comment: nextAnnotated.comment,
-          arrows: nextAnnotated.arrows,
-        };
+    for (let i = 0; i < activeItem.line.moves.length; i++) {
+      const m = activeItem.line.moves[i];
+      const moverColor = chess.turn();
+      const played = chess.move(m.san);
+      if (!played) {
+        expectedAtPly.push(null);
+        break;
       }
+      expectedAtPly.push({
+        san: played.san,
+        from: played.from,
+        to: played.to,
+        promotion: played.promotion,
+        comment: m.comment,
+        arrows: m.arrows,
+      });
+      fens.push(chess.fen());
+      turns.push(chess.turn());
+      lastMoves.push({ from: played.from, to: played.to });
+      moveInfos.push({
+        ply: i + 1,
+        san: played.san,
+        byColor: moverColor,
+        comment: m.comment,
+        arrows: m.arrows,
+      });
+      playedMovesAll.push({ san: played.san, captured: played.captured, comment: m.comment });
     }
+    expectedAtPly.push(null);
+
+    return { fens, turns, lastMoves, moveInfos, expectedAtPly, playedMovesAll };
+  }, [activeItem]);
+
+  // O(1) slice/lookup for live state (`ply`) and inspected state (`viewPly`)
+  const lineBoardState = useMemo(() => {
+    const maxPly = lineTimeline.fens.length - 1;
+    const clampedPly = Math.min(ply, maxPly);
+    const clampedViewPly = Math.min(viewPly, clampedPly);
 
     return {
-      fen: chess.fen(),
-      viewFen,
-      turn: chess.turn(),
-      lastMove,
-      viewLastMove,
-      viewMoveInfo,
-      expectedMove,
-      playedMoves,
+      fen: lineTimeline.fens[clampedPly] ?? START_FEN,
+      viewFen: lineTimeline.fens[clampedViewPly] ?? START_FEN,
+      turn: lineTimeline.turns[clampedPly] ?? ('w' as PieceColor),
+      lastMove: lineTimeline.lastMoves[clampedPly] ?? null,
+      viewLastMove: lineTimeline.lastMoves[clampedViewPly] ?? null,
+      viewMoveInfo: lineTimeline.moveInfos[clampedViewPly] ?? null,
+      expectedMove: lineTimeline.expectedAtPly[clampedPly] ?? null,
+      playedMoves: lineTimeline.playedMovesAll.slice(0, clampedPly),
     };
-  }, [activeItem, ply, viewPly]);
+  }, [lineTimeline, ply, viewPly]);
 
   const isReviewingPast =
     mode === 'learn' || mode === 'drill' || mode === 'srs'
@@ -310,7 +331,7 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
   // Active FEN across all modes (respects ← / → replay cursor)
   const currentFen = useMemo(() => {
     if (mode === 'explorer') {
-      return explorerHistory[explorerCursor]?.fen ?? new Chess().fen();
+      return explorerHistory[explorerCursor]?.fen ?? START_FEN;
     }
     if (mode === 'sparring') {
       return (
@@ -334,7 +355,7 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
     return lineBoardState.viewLastMove;
   }, [mode, explorerHistory, explorerCursor, sparringHistory, sparringCursor, lineBoardState.viewLastMove]);
 
-  // Run Stockfish live analysis whenever enabled (and not during bot thinking in sparring)
+  // Run Stockfish live analysis with a short debounce so rapid ←/→ stepping doesn't churn CPU
   useEffect(() => {
     if (!engineEnabled || (mode === 'sparring' && botThinking)) {
       if (!botThinking) {
@@ -344,26 +365,30 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
     }
 
     let cancelled = false;
-    stockfishEngine
-      .analyze(
-        currentFen,
-        { depth: settings.engineDepth, multiPv: settings.engineMultiPv },
-        (ev) => {
-          if (!cancelled) setEvaluation(ev);
-        }
-      )
-      .catch(() => {});
+    const debounceTimer = window.setTimeout(() => {
+      if (cancelled) return;
+      stockfishEngine
+        .analyze(
+          currentFen,
+          { depth: settings.engineDepth, multiPv: settings.engineMultiPv },
+          (ev) => {
+            if (!cancelled) setEvaluation(ev);
+          }
+        )
+        .catch(() => {});
+    }, 150);
 
     return () => {
       cancelled = true;
+      window.clearTimeout(debounceTimer);
       stockfishEngine.stop();
     };
   }, [engineEnabled, currentFen, settings.engineDepth, settings.engineMultiPv, mode, botThinking]);
 
-  // Cleanup engine & timers on unmount
+  // Immediately free Stockfish WASM worker RAM when leaving the training session
   useEffect(() => {
     return () => {
-      stockfishEngine.stop();
+      stockfishEngine.terminate();
       if (replayTimerRef.current) window.clearTimeout(replayTimerRef.current);
     };
   }, []);
@@ -896,6 +921,12 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
     soundEngine.playMove();
   };
 
+  // Primitive best-move string so ChessBoard doesn't re-render on Stockfish depth/score/nps ticks!
+  const engineBestMoveUci =
+    engineEnabled && showEngineArrow && evaluation?.bestMoveUci && evaluation.bestMoveUci.length >= 4
+      ? evaluation.bestMoveUci
+      : null;
+
   // Compute arrows to render on board (respecting ←/→ replay inspection)
   const boardArrows = useMemo<BoardArrow[]>(() => {
     const list: BoardArrow[] = [];
@@ -924,9 +955,9 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
     }
 
     // Engine best move arrow
-    if (engineEnabled && showEngineArrow && evaluation?.bestMoveUci && evaluation.bestMoveUci.length >= 4) {
-      const from = evaluation.bestMoveUci.slice(0, 2);
-      const to = evaluation.bestMoveUci.slice(2, 4);
+    if (engineBestMoveUci) {
+      const from = engineBestMoveUci.slice(0, 2);
+      const to = engineBestMoveUci.slice(2, 4);
       list.push({ from, to, color: 'blue' });
     }
 
@@ -938,9 +969,7 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
     hintLevel,
     lineBoardState,
     activeColor,
-    engineEnabled,
-    showEngineArrow,
-    evaluation,
+    engineBestMoveUci,
   ]);
 
   const hintSquare =
@@ -1308,7 +1337,7 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
                 />
 
                 {isOutOfHearts && (
-                  <div className="absolute inset-0 z-40 rounded-2xl bg-slate-950/85 backdrop-blur-xs flex items-center justify-center p-6">
+                  <div className="absolute inset-0 z-40 rounded-2xl bg-slate-950/90 flex items-center justify-center p-6">
                     <div className="max-w-sm rounded-3xl bg-[#151D33] border border-rose-400/30 p-6 text-center space-y-4 shadow-2xl">
                       <Heart className="w-10 h-10 text-rose-500 mx-auto" />
                       <h3 className="text-lg font-extrabold text-white">{t.outOfHeartsTitle}</h3>
@@ -1877,3 +1906,5 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
     </main>
   );
 };
+
+export default TrainingSessionView;

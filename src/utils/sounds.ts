@@ -1,9 +1,48 @@
 class ChessSoundEngine {
+  private static readonly IDLE_SUSPEND_MS = 4000;
+
   private ctx: AudioContext | null = null;
+  private captureNoiseBuffer: AudioBuffer | null = null;
+  private suspendTimer: ReturnType<typeof setTimeout> | null = null;
   private enabled = true;
+
+  constructor() {
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) {
+          this.suspendNow();
+        }
+      });
+    }
+  }
 
   public setEnabled(enabled: boolean) {
     this.enabled = enabled;
+    if (!enabled) {
+      this.suspendNow();
+    }
+  }
+
+  private suspendNow() {
+    if (this.suspendTimer !== null) {
+      clearTimeout(this.suspendTimer);
+      this.suspendTimer = null;
+    }
+    if (this.ctx && this.ctx.state === 'running') {
+      this.ctx.suspend().catch(() => {});
+    }
+  }
+
+  private scheduleIdleSuspend() {
+    if (this.suspendTimer !== null) {
+      clearTimeout(this.suspendTimer);
+    }
+    this.suspendTimer = setTimeout(() => {
+      this.suspendTimer = null;
+      if (this.ctx && this.ctx.state === 'running') {
+        this.ctx.suspend().catch(() => {});
+      }
+    }, ChessSoundEngine.IDLE_SUSPEND_MS);
   }
 
   private getContext(): AudioContext | null {
@@ -18,7 +57,22 @@ class ChessSoundEngine {
     if (this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
     }
+    this.scheduleIdleSuspend();
     return this.ctx;
+  }
+
+  private getCaptureNoiseBuffer(ctx: AudioContext): AudioBuffer {
+    if (this.captureNoiseBuffer && this.captureNoiseBuffer.sampleRate === ctx.sampleRate) {
+      return this.captureNoiseBuffer;
+    }
+    const bufferSize = Math.floor(ctx.sampleRate * 0.045);
+    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.28));
+    }
+    this.captureNoiseBuffer = buffer;
+    return buffer;
   }
 
   private playWoodTap(startFreq: number, endFreq: number, duration: number, gainPeak: number, delay = 0) {
@@ -51,16 +105,8 @@ class ChessSoundEngine {
     if (!ctx) return;
     this.playWoodTap(320, 105, 0.09, 0.26);
 
-    // Subtle crisp snap noise
-    const bufferSize = Math.floor(ctx.sampleRate * 0.045);
-    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < bufferSize; i++) {
-      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.28));
-    }
-
     const noise = ctx.createBufferSource();
-    noise.buffer = buffer;
+    noise.buffer = this.getCaptureNoiseBuffer(ctx);
 
     const filter = ctx.createBiquadFilter();
     filter.type = 'bandpass';
@@ -102,7 +148,7 @@ class ChessSoundEngine {
   public playCorrect() {
     const ctx = this.getContext();
     if (!ctx) return;
-    const notes = [523.25, 659.25]; // C5 -> E5
+    const notes = [523.25, 659.25];
     notes.forEach((freq, idx) => {
       const now = ctx.currentTime + idx * 0.07;
       const osc = ctx.createOscillator();
@@ -147,7 +193,7 @@ class ChessSoundEngine {
   public playLessonComplete() {
     const ctx = this.getContext();
     if (!ctx) return;
-    const notes = [523.25, 659.25, 783.99, 1046.5]; // C5 E5 G5 C6
+    const notes = [523.25, 659.25, 783.99, 1046.5];
     notes.forEach((freq, idx) => {
       const now = ctx.currentTime + idx * 0.09;
       const osc = ctx.createOscillator();

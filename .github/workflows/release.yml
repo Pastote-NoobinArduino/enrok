@@ -47,7 +47,7 @@ jobs:
             gh release create "${{ github.ref_name }}" --title "Gambitly ${{ github.ref_name }}" --notes-file release-notes.md
           }
 
-      - name: Package & Publish Windows Release (NSIS + Portable + latest.yml)
+      - name: Package & Publish Windows Release (NSIS + ZIP + latest.yml)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: npx electron-builder --win --publish always

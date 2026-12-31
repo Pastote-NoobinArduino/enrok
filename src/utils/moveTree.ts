@@ -80,11 +80,16 @@ export function buildMoveTree(lines: OpeningLine[]): MoveTreeNode {
   return root;
 }
 
+const repertoireMapCache = new WeakMap<Course, Map<string, Set<string>>>();
+
 /**
  * Returns a lookup map: FEN (board+turn+castling+ep) -> Set of repertoire SANs for the player
- * across all lines of a course. Used during Drills to detect valid alternative variations!
+ * across all lines of a course. Cached per Course object to avoid repeated Chess parsing.
  */
 export function buildCourseRepertoireMap(course: Course): Map<string, Set<string>> {
+  const cached = repertoireMapCache.get(course);
+  if (cached) return cached;
+
   const map = new Map<string, Set<string>>();
 
   for (const { line } of getAllCourseLines(course)) {
@@ -106,6 +111,7 @@ export function buildCourseRepertoireMap(course: Course): Map<string, Set<string
     }
   }
 
+  repertoireMapCache.set(course, map);
   return map;
 }
 

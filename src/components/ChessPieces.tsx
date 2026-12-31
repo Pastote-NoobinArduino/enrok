@@ -10,7 +10,7 @@ interface PieceProps {
  * Clean, high-contrast tournament Staunton SVG chess pieces (cburnett-inspired proportions).
  * Crisp outlines ensure excellent contrast on dark, wood, slate, and emerald boards.
  */
-export const ChessPieceSvg: React.FC<PieceProps> = ({ color, type, className = 'w-full h-full' }) => {
+export const ChessPieceSvg: React.FC<PieceProps> = React.memo(({ color, type, className = 'w-full h-full' }) => {
   const isWhite = color === 'w';
   const fill = isWhite ? '#F8FAFC' : '#1E2430';
   const stroke = isWhite ? '#111827' : '#090D16';
@@ -169,4 +169,4 @@ export const ChessPieceSvg: React.FC<PieceProps> = ({ color, type, className = '
         </svg>
       );
   }
-};
+});

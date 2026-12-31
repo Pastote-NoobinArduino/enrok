@@ -63,7 +63,7 @@
 
 1. Open the **[Releases](https://github.com/Pastote-NoobinArduino/gambitly/releases)** page.
 2. Download **`Gambitly-Setup-x.x.x.exe`** *(recommended: creates Desktop & Start Menu shortcuts and enables one-click **auto-updates** inside the app)*.
-   - **`Gambitly-Portable-x.x.x.exe`** is also available if you prefer a no-install single executable.
+   - A no-install **`Gambitly-x.x.x-win-x64.zip`** archive is also available (extract once and run `Gambitly.exe`).
 3. Run the installer and start training! Everything works **100% offline** (including Stockfish WASM).
 
 > **Note about Windows SmartScreen / Antivirus:** Because this is an open-source community project without a commercial code-signing certificate, Windows may display a SmartScreen prompt on first launch (*"More info → Run anyway"*). You can audit every line of source code right here or build the `.exe` locally using the instructions below.

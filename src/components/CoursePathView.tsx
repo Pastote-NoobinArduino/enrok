@@ -60,7 +60,7 @@ const UNIT_STYLES: Record<
   },
 };
 
-export const CoursePathView: React.FC<CoursePathViewProps> = ({
+export const CoursePathView: React.FC<CoursePathViewProps> = React.memo(({
   course,
   progress,
   onBack,
@@ -102,9 +102,15 @@ export const CoursePathView: React.FC<CoursePathViewProps> = ({
   const coursePct =
     allCourseLines.length > 0 ? Math.round((masteredCount / allCourseLines.length) * 100) : 0;
 
+  const lessonIndexMap = useMemo(() => {
+    const map = new Map<string, number>();
+    flatLessons.forEach((f, idx) => map.set(f.lesson.id, idx));
+    return map;
+  }, [flatLessons]);
+
   const isLessonUnlocked = (lessonId: string): boolean => {
     if (progress.settings.unlockAllUnits) return true;
-    const idx = flatLessons.findIndex((f) => f.lesson.id === lessonId);
+    const idx = lessonIndexMap.get(lessonId) ?? -1;
     if (idx <= 0) return true;
     const prevLesson = flatLessons[idx - 1].lesson;
     const prevProg = progress.lessonProgress[prevLesson.id];
@@ -508,4 +514,4 @@ export const CoursePathView: React.FC<CoursePathViewProps> = ({
       </div>
     </main>
   );
-};
+});

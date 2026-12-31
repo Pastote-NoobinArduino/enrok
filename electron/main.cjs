@@ -6,8 +6,15 @@ const { autoUpdater } = require('electron-updater');
 const isDev = !app.isPackaged && process.env.GAMBITLY_DEV === '1';
 const isSmokeTest = process.argv.includes('--smoke-test');
 
-// Read GitHub publish metadata from package.json (single source of truth)
+// Keep Chromium cache and process overhead lightweight
+app.commandLine.appendSwitch('disk-cache-size', String(16 * 1024 * 1024));
+app.commandLine.appendSwitch('renderer-process-limit', '2');
+app.commandLine.appendSwitch('disable-speech-api');
+
+// Read GitHub publish metadata from package.json once (single source of truth, zero repeated disk I/O)
+let cachedRepoConfig = null;
 function getRepoConfig() {
+  if (cachedRepoConfig) return cachedRepoConfig;
   try {
     const pkgPath = path.join(__dirname, '..', 'package.json');
     const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8'));
@@ -15,21 +22,23 @@ function getRepoConfig() {
     const owner = pub?.owner || '';
     const repo = pub?.repo || 'gambitly';
     const configured = Boolean(owner && owner !== 'TU-USUARIO-GITHUB' && repo);
-    return {
+    cachedRepoConfig = {
       version: pkg.version || app.getVersion(),
       owner,
       repo,
       configured,
       releasesUrl: configured ? `https://github.com/${owner}/${repo}/releases` : '',
     };
+    return cachedRepoConfig;
   } catch {
-    return {
+    cachedRepoConfig = {
       version: app.getVersion(),
       owner: '',
       repo: 'gambitly',
       configured: false,
       releasesUrl: '',
     };
+    return cachedRepoConfig;
   }
 }
 
@@ -72,7 +81,7 @@ function getDistDir() {
 function registerAppProtocol() {
   const distDir = getDistDir();
 
-  protocol.handle('app', (request) => {
+  protocol.handle('app', async (request) => {
     const url = new URL(request.url);
     let relPath = decodeURIComponent(url.pathname);
     if (!relPath || relPath === '/') {
@@ -85,19 +94,28 @@ function registerAppProtocol() {
     }
 
     let targetFile = safePath;
-    if (!fs.existsSync(targetFile) || fs.statSync(targetFile).isDirectory()) {
+    try {
+      const stat = await fs.promises.stat(targetFile);
+      if (stat.isDirectory()) {
+        targetFile = path.join(distDir, 'index.html');
+      }
+    } catch {
       targetFile = path.join(distDir, 'index.html');
     }
 
     const ext = path.extname(targetFile).toLowerCase();
     const mime = MIME_TYPES[ext] || 'application/octet-stream';
-    const data = fs.readFileSync(targetFile);
+    const data = await fs.promises.readFile(targetFile);
+    const isImmutableAsset =
+      relPath.startsWith('/assets/') || relPath.startsWith('/stockfish/');
 
     return new Response(data, {
       status: 200,
       headers: {
         'Content-Type': mime,
-        'Cache-Control': 'no-cache',
+        'Cache-Control': isImmutableAsset
+          ? 'public, max-age=31536000, immutable'
+          : 'no-cache',
       },
     });
   });
@@ -433,6 +451,9 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: false,
+      spellcheck: false,
+      backgroundThrottling: true,
+      enableWebSQL: false,
     },
   });
 
@@ -457,9 +478,13 @@ function createWindow() {
   }
 
   if (isSmokeTest) {
+    const consoleErrors = [];
+    mainWindow.webContents.on('console-message', (details) => {
+      if (details.level === 'error') consoleErrors.push(details.message);
+    });
     mainWindow.webContents.once('did-finish-load', async () => {
       try {
-        await new Promise((r) => setTimeout(r, 800));
+        await new Promise((r) => setTimeout(r, 600));
         const report = await mainWindow.webContents.executeJavaScript(`
           (async () => {
             const title = document.title;
@@ -478,9 +503,13 @@ function createWindow() {
               const playNode = document.querySelector('button[data-launch-ready="true"]');
               if (playNode) {
                 playNode.click();
-                await new Promise((r) => setTimeout(r, 300));
-                const squares = document.querySelectorAll('[data-square]').length;
-                lessonLaunchOk = squares === 64;
+                for (let i = 0; i < 20; i++) {
+                  await new Promise((r) => setTimeout(r, 100));
+                  if (document.querySelectorAll('[data-square]').length === 64) {
+                    lessonLaunchOk = true;
+                    break;
+                  }
+                }
               }
             }
 
@@ -512,6 +541,9 @@ function createWindow() {
             return { title, h1, desktopFlag, version: appInfo?.version, lessonLaunchOk, stockfishOk };
           })()
         `);
+        if (consoleErrors.length > 0) {
+          console.error('SMOKE_TEST_CONSOLE_ERRORS:', JSON.stringify(consoleErrors));
+        }
         console.log('SMOKE_TEST_RESULT:' + JSON.stringify(report));
         const passed =
           report.desktopFlag &&

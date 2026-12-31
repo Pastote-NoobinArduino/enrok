@@ -18,7 +18,7 @@ interface StockfishPanelProps {
   compact?: boolean;
 }
 
-export const StockfishPanel: React.FC<StockfishPanelProps> = ({
+export const StockfishPanel: React.FC<StockfishPanelProps> = React.memo(({
   enabled,
   onToggle,
   showArrow,
@@ -157,7 +157,7 @@ export const StockfishPanel: React.FC<StockfishPanelProps> = ({
           <div className="flex items-center justify-between gap-2 pt-1">
             <div className="flex items-center gap-1 text-[11px] text-slate-400">
               <span>{t.depthLabel}</span>
-              {[12, 16, 19].map((d) => (
+              {[10, 13, 16].map((d) => (
                 <button
                   key={d}
                   type="button"
@@ -202,4 +202,4 @@ export const StockfishPanel: React.FC<StockfishPanelProps> = ({
       )}
     </div>
   );
-};
+});

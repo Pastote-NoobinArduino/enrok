@@ -31,7 +31,7 @@ interface TopBarProps {
   onResetProgress: () => void;
 }
 
-export const TopBar: React.FC<TopBarProps> = ({
+export const TopBar: React.FC<TopBarProps> = React.memo(({
   activeScreen,
   progress,
   dueReviewCount,
@@ -60,7 +60,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   };
 
   return (
-    <header className="sticky top-0 z-40 bg-[#0B0F19]/92 backdrop-blur-md border-b border-white/8">
+    <header className="sticky top-0 z-40 bg-[#0B0F19]/98 border-b border-white/8">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
         {/* Brand */}
         <button
@@ -377,4 +377,4 @@ export const TopBar: React.FC<TopBarProps> = ({
       </div>
     </header>
   );
-};
+});

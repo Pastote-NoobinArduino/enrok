@@ -10,7 +10,7 @@ interface EvalBarProps {
   language?: Language;
 }
 
-export const EvalBar: React.FC<EvalBarProps> = ({
+export const EvalBar: React.FC<EvalBarProps> = React.memo(({
   evaluation,
   orientation,
   active,
@@ -61,4 +61,4 @@ export const EvalBar: React.FC<EvalBarProps> = ({
       </div>
     </div>
   );
-};
+});

@@ -868,11 +868,16 @@ const LINE_EN: Record<string, LineEnEntry> = {
  * Returns a localized copy of a Course in Spanish ('es') or English ('en').
  * Never mutates IDs, SAN moves, FENs, or arrows, so all SRS/progress stays 100% intact.
  */
+const localizedCourseCache = new WeakMap<Course, Course>();
+
 export function localizeCourse(course: Course, language: Language): Course {
   if (language === 'es' || course.isCustom) return course;
 
+  const cached = localizedCourseCache.get(course);
+  if (cached) return cached;
+
   const cEn = COURSE_EN[course.id];
-  return {
+  const localized: Course = {
     ...course,
     title: cEn?.title ?? course.title,
     subtitle: cEn?.subtitle ?? course.subtitle,
@@ -911,4 +916,7 @@ export function localizeCourse(course: Course, language: Language): Course {
       };
     }),
   };
+
+  localizedCourseCache.set(course, localized);
+  return localized;
 }

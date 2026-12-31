@@ -10,8 +10,8 @@ export const DEFAULT_SETTINGS: UserSettings = {
   soundEnabled: true,
   unlockAllUnits: false,
   challengeHearts: true,
-  engineDepth: 16,
-  engineMultiPv: 3,
+  engineDepth: 13,
+  engineMultiPv: 2,
   botElo: 1400,
 };
 

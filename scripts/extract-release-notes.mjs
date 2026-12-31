@@ -38,7 +38,7 @@ function fallbackFromGitLog(tag) {
   } catch {
     // ignore fallback errors
   }
-  return `### Gambitly ${tag}\n\nWindows installer (\`Gambitly-Setup-${version}.exe\`) and portable build (\`Gambitly-Portable-${version}.exe\`).`;
+  return `### Gambitly ${tag}\n\nWindows installer (\`Gambitly-Setup-${version}.exe\`) and portable archive (\`Gambitly-${version}-win-x64.zip\`).`;
 }
 
 const body = extractFromChangelog(version) || fallbackFromGitLog(rawTag || `v${version}`);
