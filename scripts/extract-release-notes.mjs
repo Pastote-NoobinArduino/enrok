@@ -38,10 +38,10 @@ function fallbackFromGitLog(tag) {
   } catch {
     // ignore fallback errors
   }
-  return `### Gambitly ${tag}\n\nWindows installer (\`Gambitly-Setup-${version}.exe\`) and portable archive (\`Gambitly-${version}-win-x64.zip\`).`;
+  return `### Enrok ${tag}\n\nWindows installer (\`Enrok-Setup-${version}.exe\`) and portable archive (\`Enrok-${version}-win-x64.zip\`).`;
 }
 
 const body = extractFromChangelog(version) || fallbackFromGitLog(rawTag || `v${version}`);
-const footer = `\n\n---\n**Recommended download:** \`Gambitly-Setup-${version}.exe\` *(includes Desktop/Start Menu shortcuts and one-click auto-updates)*`;
+const footer = `\n\n---\n**Recommended download:** \`Enrok-Setup-${version}.exe\` *(includes Desktop/Start Menu shortcuts and one-click auto-updates)*`;
 
 process.stdout.write(`${body}${footer}\n`);

@@ -1,16 +1,16 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
-contextBridge.exposeInMainWorld('gambitlyDesktop', {
+contextBridge.exposeInMainWorld('enrokDesktop', {
   isDesktop: true,
   platform: process.platform,
-  getAppInfo: () => ipcRenderer.invoke('gambitly:app-info'),
-  checkForUpdates: () => ipcRenderer.invoke('gambitly:check-updates'),
-  downloadUpdate: () => ipcRenderer.invoke('gambitly:download-update'),
-  installUpdate: () => ipcRenderer.invoke('gambitly:install-update'),
-  openReleasesPage: () => ipcRenderer.invoke('gambitly:open-releases'),
+  getAppInfo: () => ipcRenderer.invoke('enrok:app-info'),
+  checkForUpdates: () => ipcRenderer.invoke('enrok:check-updates'),
+  downloadUpdate: () => ipcRenderer.invoke('enrok:download-update'),
+  installUpdate: () => ipcRenderer.invoke('enrok:install-update'),
+  openReleasesPage: () => ipcRenderer.invoke('enrok:open-releases'),
   onUpdateStatus: (callback) => {
     const handler = (_event, state) => callback(state);
-    ipcRenderer.on('gambitly:update-status', handler);
-    return () => ipcRenderer.removeListener('gambitly:update-status', handler);
+    ipcRenderer.on('enrok:update-status', handler);
+    return () => ipcRenderer.removeListener('enrok:update-status', handler);
   },
 });

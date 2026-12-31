@@ -540,7 +540,7 @@ export function exportCourseToPgn(course: Course): string {
       for (const line of lesson.lines) {
         const headers = [
           `[Event "${course.title}: ${lesson.title} — ${line.name}"]`,
-          `[Site "Gambitly Trainer"]`,
+          `[Site "Enrok Trainer"]`,
           `[White "${course.color === 'w' ? 'Alumno (Repertorio)' : 'Rival'}"]`,
           `[Black "${course.color === 'b' ? 'Alumno (Repertorio)' : 'Rival'}"]`,
           `[Result "*"]`,

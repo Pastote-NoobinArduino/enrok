@@ -2,7 +2,7 @@ import { Language } from '../types/chess';
 
 export const UI_TEXT = {
   es: {
-    appTitle: 'Gambitly — Entrenador de Aperturas de Ajedrez',
+    appTitle: 'Enrok — Entrenador de Aperturas de Ajedrez',
     brandSubtitle: 'Chess Opening Drills',
     nav: {
       courses: 'Cursos',
@@ -290,13 +290,13 @@ export const UI_TEXT = {
       downloadPgn: 'Descargar .pgn',
     },
     updates: {
-      title: 'Actualizaciones de Gambitly',
+      title: 'Actualizaciones de Enrok',
       currentVersion: 'Versión actual',
       nativeAuto: 'Autoactualización nativa',
       desktopMode: 'Escritorio',
       webMode: 'Modo Web',
       idleDesc:
-        'Comprueba en GitHub Releases si existe una nueva versión de Gambitly con más aperturas, mejoras de tablero o correcciones.',
+        'Comprueba en GitHub Releases si existe una nueva versión de Enrok con más aperturas, mejoras de tablero o correcciones.',
       idleAutoExtra: ' Si hay una nueva versión, la aplicación la descargará e instalará automáticamente.',
       checking: 'Buscando actualizaciones en GitHub Releases...',
       upToDateTitle: (v: string) => `¡Estás al día! (v${v})`,
@@ -308,7 +308,7 @@ export const UI_TEXT = {
       downloading: 'Descargando actualización...',
       downloadedTitle: (v: string) => `Actualización v${v} lista para instalar`,
       downloadedBody:
-        'Al reiniciar, Gambitly aplicará la actualización automáticamente manteniendo todo tu progreso y cursos PGN intactos.',
+        'Al reiniciar, Enrok aplicará la actualización automáticamente manteniendo todo tu progreso y cursos PGN intactos.',
       restartInstallBtn: 'Reiniciar e instalar ahora',
       notConfiguredTitle: 'Repositorio de GitHub pendiente de enlazar',
       errorTitle: 'No se pudo comprobar actualizaciones',
@@ -319,7 +319,7 @@ export const UI_TEXT = {
     },
   },
   en: {
-    appTitle: 'Gambitly — Chess Opening Trainer',
+    appTitle: 'Enrok — Chess Opening Trainer',
     brandSubtitle: 'Chess Opening Drills',
     nav: {
       courses: 'Courses',
@@ -605,13 +605,13 @@ export const UI_TEXT = {
       downloadPgn: 'Download .pgn',
     },
     updates: {
-      title: 'Gambitly Updates',
+      title: 'Enrok Updates',
       currentVersion: 'Current version',
       nativeAuto: 'Native auto-updater',
       desktopMode: 'Desktop',
       webMode: 'Web Mode',
       idleDesc:
-        'Check GitHub Releases for newer versions of Gambitly with additional openings, board improvements, and bug fixes.',
+        'Check GitHub Releases for newer versions of Enrok with additional openings, board improvements, and bug fixes.',
       idleAutoExtra: ' If an update is available, the app will download and install it automatically.',
       checking: 'Checking GitHub Releases for updates...',
       upToDateTitle: (v: string) => `You're up to date! (v${v})`,
@@ -623,7 +623,7 @@ export const UI_TEXT = {
       downloading: 'Downloading update...',
       downloadedTitle: (v: string) => `Update v${v} ready to install`,
       downloadedBody:
-        'On restart, Gambitly will apply the update automatically while keeping all your progress and PGN courses intact.',
+        'On restart, Enrok will apply the update automatically while keeping all your progress and PGN courses intact.',
       restartInstallBtn: 'Restart & install now',
       notConfiguredTitle: 'GitHub repository not linked yet',
       errorTitle: 'Could not check for updates',

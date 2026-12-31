@@ -3,7 +3,7 @@ const path = require('path');
 const fs = require('fs');
 const { autoUpdater } = require('electron-updater');
 
-const isDev = !app.isPackaged && process.env.GAMBITLY_DEV === '1';
+const isDev = !app.isPackaged && (process.env.ENROK_DEV === '1' || process.env.GAMBITLY_DEV === '1');
 const isSmokeTest = process.argv.includes('--smoke-test');
 
 // Keep Chromium cache and process overhead lightweight
@@ -20,7 +20,7 @@ function getRepoConfig() {
     const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8'));
     const pub = Array.isArray(pkg.build?.publish) ? pkg.build.publish[0] : pkg.build?.publish;
     const owner = pub?.owner || '';
-    const repo = pub?.repo || 'gambitly';
+    const repo = pub?.repo || 'enrok';
     const configured = Boolean(owner && owner !== 'TU-USUARIO-GITHUB' && repo);
     cachedRepoConfig = {
       version: pkg.version || app.getVersion(),
@@ -34,7 +34,7 @@ function getRepoConfig() {
     cachedRepoConfig = {
       version: app.getVersion(),
       owner: '',
-      repo: 'gambitly',
+      repo: 'enrok',
       configured: false,
       releasesUrl: '',
     };
@@ -125,7 +125,7 @@ let mainWindow = null;
 
 function sendUpdateStatus(payload) {
   if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send('gambitly:update-status', payload);
+    mainWindow.webContents.send('enrok:update-status', payload);
   }
 }
 
@@ -151,7 +151,7 @@ async function checkUpdatesViaGitHubApi(repoCfg) {
   const resp = await fetch(apiUrl, {
     headers: {
       Accept: 'application/vnd.github+json',
-      'User-Agent': `Gambitly/${repoCfg.version}`,
+      'User-Agent': `Enrok/${repoCfg.version}`,
     },
   });
 
@@ -289,7 +289,7 @@ function setupAutoUpdater() {
     });
   });
 
-  ipcMain.handle('gambitly:app-info', () => {
+  ipcMain.handle('enrok:app-info', () => {
     const cfg = getRepoConfig();
     return {
       ...cfg,
@@ -298,7 +298,7 @@ function setupAutoUpdater() {
     };
   });
 
-  ipcMain.handle('gambitly:check-updates', async () => {
+  ipcMain.handle('enrok:check-updates', async () => {
     const cfg = getRepoConfig();
     if (!cfg.configured) {
       const state = {
@@ -340,7 +340,7 @@ function setupAutoUpdater() {
     }
   });
 
-  ipcMain.handle('gambitly:download-update', async () => {
+  ipcMain.handle('enrok:download-update', async () => {
     if (!canUseNativeAutoUpdater()) {
       const cfg = getRepoConfig();
       if (cfg.releasesUrl) shell.openExternal(cfg.releasesUrl);
@@ -349,13 +349,13 @@ function setupAutoUpdater() {
     await autoUpdater.downloadUpdate();
   });
 
-  ipcMain.handle('gambitly:install-update', () => {
+  ipcMain.handle('enrok:install-update', () => {
     if (canUseNativeAutoUpdater()) {
       autoUpdater.quitAndInstall(false, true);
     }
   });
 
-  ipcMain.handle('gambitly:open-releases', () => {
+  ipcMain.handle('enrok:open-releases', () => {
     const cfg = getRepoConfig();
     if (cfg.releasesUrl) {
       shell.openExternal(cfg.releasesUrl);
@@ -406,20 +406,20 @@ function createMenu() {
           click: () => {
             if (mainWindow && !mainWindow.isDestroyed()) {
               mainWindow.webContents.executeJavaScript(
-                'window.dispatchEvent(new CustomEvent("gambitly-open-updates"))'
+                'window.dispatchEvent(new CustomEvent("enrok-open-updates"))'
               );
             }
           },
         },
         { type: 'separator' },
         {
-          label: 'Acerca de Gambitly',
+          label: 'Acerca de Enrok',
           click: () => {
             const { dialog } = require('electron');
             dialog.showMessageBox(mainWindow, {
               type: 'info',
-              title: 'Acerca de Gambitly',
-              message: `Gambitly v${cfg.version} — Entrenador de Aperturas de Ajedrez`,
+              title: 'Acerca de Enrok',
+              message: `Enrok v${cfg.version} — Entrenador de Aperturas de Ajedrez`,
               detail:
                 'Entrenamiento intensivo de aperturas estilo Chessly + Duolingo.\nMotor Stockfish WASM local integrado · Importador PGN con subvariantes.',
             });
@@ -441,7 +441,7 @@ function createWindow() {
     height: 880,
     minWidth: 960,
     minHeight: 680,
-    title: 'Gambitly — Entrenador de Aperturas de Ajedrez',
+    title: 'Enrok — Entrenador de Aperturas de Ajedrez',
     backgroundColor: '#0B0F19',
     icon: hasIcon ? iconPath : undefined,
     show: false,
@@ -474,7 +474,7 @@ function createWindow() {
   if (isDev) {
     mainWindow.loadURL('http://localhost:5173/');
   } else {
-    mainWindow.loadURL('app://gambitly/index.html');
+    mainWindow.loadURL('app://enrok/index.html');
   }
 
   if (isSmokeTest) {
@@ -489,8 +489,8 @@ function createWindow() {
           (async () => {
             const title = document.title;
             const h1 = document.querySelector('h1')?.textContent || '';
-            const desktopFlag = Boolean(window.gambitlyDesktop?.isDesktop);
-            const appInfo = window.gambitlyDesktop?.getAppInfo ? await window.gambitlyDesktop.getAppInfo() : null;
+            const desktopFlag = Boolean(window.enrokDesktop?.isDesktop);
+            const appInfo = window.enrokDesktop?.getAppInfo ? await window.enrokDesktop.getAppInfo() : null;
 
             let lessonLaunchOk = false;
             const viennaBtn = Array.from(document.querySelectorAll('button')).find((b) =>

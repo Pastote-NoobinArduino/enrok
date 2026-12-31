@@ -1,7 +1,9 @@
 import { Course, Language, LineSRSState, UserProgress, UserSettings } from '../types/chess';
 
-const PROGRESS_KEY = 'gambitly_progress_v1';
-const CUSTOM_COURSES_KEY = 'gambitly_custom_courses_v1';
+const PROGRESS_KEY = 'enrok_progress_v1';
+const LEGACY_PROGRESS_KEY = 'gambitly_progress_v1';
+const CUSTOM_COURSES_KEY = 'enrok_custom_courses_v1';
+const LEGACY_CUSTOM_COURSES_KEY = 'gambitly_custom_courses_v1';
 
 export const DEFAULT_SETTINGS: UserSettings = {
   language: 'es',
@@ -47,7 +49,7 @@ export function createInitialProgress(): UserProgress {
 
 export function loadProgress(): UserProgress {
   try {
-    const raw = localStorage.getItem(PROGRESS_KEY);
+    const raw = localStorage.getItem(PROGRESS_KEY) ?? localStorage.getItem(LEGACY_PROGRESS_KEY);
     if (!raw) return createInitialProgress();
     const parsed = JSON.parse(raw) as Partial<UserProgress>;
     const today = getTodayKey();
@@ -87,7 +89,8 @@ export function saveProgress(progress: UserProgress): void {
 
 export function loadCustomCourses(): Course[] {
   try {
-    const raw = localStorage.getItem(CUSTOM_COURSES_KEY);
+    const raw =
+      localStorage.getItem(CUSTOM_COURSES_KEY) ?? localStorage.getItem(LEGACY_CUSTOM_COURSES_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? (parsed as Course[]) : [];

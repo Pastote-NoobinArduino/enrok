@@ -31,7 +31,7 @@ export interface DesktopAppInfo {
   canAutoInstall: boolean;
 }
 
-export interface GambitlyDesktopApi {
+export interface EnrokDesktopApi {
   isDesktop: true;
   platform: string;
   getAppInfo: () => Promise<DesktopAppInfo>;
@@ -44,6 +44,6 @@ export interface GambitlyDesktopApi {
 
 declare global {
   interface Window {
-    gambitlyDesktop?: GambitlyDesktopApi;
+    enrokDesktop?: EnrokDesktopApi;
   }
 }

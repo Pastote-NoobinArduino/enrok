@@ -26,7 +26,7 @@ import { TopBar } from './components/TopBar';
 import { DashboardView } from './components/DashboardView';
 import { CoursePathView } from './components/CoursePathView';
 import type { SessionQueueItem } from './components/TrainingSessionView';
-import { UpdateModal, useGambitlyUpdater } from './components/UpdateModal';
+import { UpdateModal, useEnrokUpdater } from './components/UpdateModal';
 
 const TrainingSessionView = lazy(() => import('./components/TrainingSessionView'));
 const PgnModal = lazy(() =>
@@ -59,7 +59,7 @@ export const App: React.FC = () => {
 
   const lang = progress.settings.language;
   const t = getText(lang);
-  const updater = useGambitlyUpdater(lang);
+  const updater = useEnrokUpdater(lang);
 
   // Sync <html lang> and page title when language switches
   useEffect(() => {
@@ -72,8 +72,8 @@ export const App: React.FC = () => {
       setUpdateModalOpen(true);
       updater.checkNow();
     };
-    window.addEventListener('gambitly-open-updates', onOpenUpdates);
-    return () => window.removeEventListener('gambitly-open-updates', onOpenUpdates);
+    window.addEventListener('enrok-open-updates', onOpenUpdates);
+    return () => window.removeEventListener('enrok-open-updates', onOpenUpdates);
   }, [updater.checkNow]);
 
   const allCourses = useMemo(

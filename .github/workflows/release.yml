@@ -42,9 +42,9 @@ jobs:
         run: |
           node scripts/extract-release-notes.mjs "${{ github.ref_name }}" | Out-File -FilePath release-notes.md -Encoding utf8
           if (gh release view "${{ github.ref_name }}" 2>$null) {
-            gh release edit "${{ github.ref_name }}" --title "Gambitly ${{ github.ref_name }}" --notes-file release-notes.md
+            gh release edit "${{ github.ref_name }}" --title "Enrok ${{ github.ref_name }}" --notes-file release-notes.md
           } else {
-            gh release create "${{ github.ref_name }}" --title "Gambitly ${{ github.ref_name }}" --notes-file release-notes.md
+            gh release create "${{ github.ref_name }}" --title "Enrok ${{ github.ref_name }}" --notes-file release-notes.md
           }
 
       - name: Package & Publish Windows Release (NSIS + ZIP + latest.yml)

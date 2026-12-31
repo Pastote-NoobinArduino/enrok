@@ -1,7 +1,7 @@
 {
-  "name": "gambitly",
-  "version": "1.0.5",
-  "description": "Chessly + Duolingo style chess opening trainer with Stockfish WASM, PGN studies, EN/ES UI, and auto-updates",
+  "name": "enrok",
+  "version": "1.0.6",
+  "description": "Enrok — Interactive chess opening trainer with progressive drills, Stockfish WASM, PGN studies, EN/ES UI, and auto-updates",
   "author": "",
   "main": "electron/main.cjs",
   "scripts": {
@@ -16,13 +16,13 @@
     "electron:build": "node scripts/generate-icon.mjs && npm run build && electron-builder --win"
   },
   "build": {
-    "appId": "com.gambitly.chess",
-    "productName": "Gambitly",
+    "appId": "com.enrok.chess",
+    "productName": "Enrok",
     "publish": [
       {
         "provider": "github",
         "owner": "Pastote-NoobinArduino",
-        "repo": "gambitly",
+        "repo": "enrok",
         "releaseType": "release"
       }
     ],
@@ -59,7 +59,7 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "Gambitly",
+      "shortcutName": "Enrok",
       "artifactName": "${productName}-Setup-${version}.${ext}"
     }
   },

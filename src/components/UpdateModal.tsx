@@ -30,7 +30,7 @@ interface UpdateModalProps {
 function getFallbackConfig(): DesktopAppInfo {
   const pub = Array.isArray(pkg.build?.publish) ? pkg.build.publish[0] : undefined;
   const owner = pub?.owner ?? '';
-  const repo = pub?.repo ?? 'gambitly';
+  const repo = pub?.repo ?? 'enrok';
   const configured = Boolean(owner && owner !== 'TU-USUARIO-GITHUB' && repo);
   return {
     version: pkg.version,
@@ -43,7 +43,7 @@ function getFallbackConfig(): DesktopAppInfo {
   };
 }
 
-export function useGambitlyUpdater(language: Language) {
+export function useEnrokUpdater(language: Language) {
   const [appInfo, setAppInfo] = useState<DesktopAppInfo>(() => getFallbackConfig());
   const [updateState, setUpdateState] = useState<UpdateState>({
     status: 'idle',
@@ -51,7 +51,7 @@ export function useGambitlyUpdater(language: Language) {
   });
 
   useEffect(() => {
-    const api = window.gambitlyDesktop;
+    const api = window.enrokDesktop;
     if (!api) return;
 
     api
@@ -74,7 +74,7 @@ export function useGambitlyUpdater(language: Language) {
 
   const checkNow = useCallback(async () => {
     const t = getText(language).updates;
-    const api = window.gambitlyDesktop;
+    const api = window.enrokDesktop;
     if (api) {
       await api.checkForUpdates();
       return;
@@ -145,7 +145,7 @@ export function useGambitlyUpdater(language: Language) {
   }, [appInfo, language]);
 
   const downloadNow = useCallback(async () => {
-    const api = window.gambitlyDesktop;
+    const api = window.enrokDesktop;
     if (api) {
       await api.downloadUpdate();
     } else if (updateState.releaseUrl || appInfo.releasesUrl) {
@@ -154,12 +154,12 @@ export function useGambitlyUpdater(language: Language) {
   }, [updateState.releaseUrl, appInfo.releasesUrl]);
 
   const installNow = useCallback(async () => {
-    await window.gambitlyDesktop?.installUpdate();
+    await window.enrokDesktop?.installUpdate();
   }, []);
 
   const openReleases = useCallback(() => {
-    if (window.gambitlyDesktop) {
-      window.gambitlyDesktop.openReleasesPage();
+    if (window.enrokDesktop) {
+      window.enrokDesktop.openReleasesPage();
     } else if (appInfo.releasesUrl) {
       window.open(appInfo.releasesUrl, '_blank', 'noopener,noreferrer');
     }
@@ -182,7 +182,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
   if (!open) return null;
 
   const t = getText(language).updates;
-  const isDesktop = Boolean(window.gambitlyDesktop?.isDesktop);
+  const isDesktop = Boolean(window.enrokDesktop?.isDesktop);
   const canAuto = Boolean(updateState.canAutoInstall ?? appInfo?.canAutoInstall);
 
   return (

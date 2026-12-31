@@ -1,8 +1,11 @@
 # Changelog
 
-All notable changes to **Gambitly** are documented in this file.
+All notable changes to **Enrok** are documented in this file.
 
-## [Unreleased]
+## [1.0.6] - 2026-12-31
+
+### Changed
+- **Rebranded to Enrok:** Renamed the app, desktop installer (`Enrok-Setup-x.x.x.exe`), portable archive (`Enrok-x.x.x-win-x64.zip`), and GitHub repository to **Enrok** (short, original chess identity inspired by *enroque* + *rook*), with automatic migration of previously saved local progress and custom PGN courses.
 
 ### Fixed
 - **Sparring vs Stockfish freeze:** Removed the incompatible `setoption name Threads value 1` UCI command that deadlocked `stockfish.js` v10 WASM on startup, added safety timeouts to `waitReady`/`getBotMove`, and prevented live-analysis cleanup from cancelling bot moves.
@@ -11,6 +14,8 @@ All notable changes to **Gambitly** are documented in this file.
 ### Added
 - **Randomized Drill order:** Drill lessons, full-course marathons, and SRS reviews now shuffle variations via Fisher-Yates and guarantee the first lesson variation is never shown first in a Drill (preventing fixed-order pattern memorization), plus a quick **Shuffle order** button in the Drill header.
 - **Automatic Stockfish Mistake Refutation:** Playing a wrong move now triggers a fast Stockfish analysis explaining **why** the move fails (hung piece, tactic/check, forced mate, or evaluation drop) alongside Stockfish's punishing continuation and an interactive **Show refutation on board** preview (`←` / `→` / `Esc`).
+
+---
 
 ## [1.0.5] - 2026-12-31
 

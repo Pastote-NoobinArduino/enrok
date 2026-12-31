@@ -73,7 +73,7 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
           </div>
           <div className="leading-tight">
             <span className="text-base sm:text-lg font-extrabold tracking-tight text-white block">
-              Gambitly
+              Enrok
             </span>
             <span className="text-[10px] font-semibold uppercase tracking-widest text-indigo-300/80 hidden sm:block">
               {t.brandSubtitle}
