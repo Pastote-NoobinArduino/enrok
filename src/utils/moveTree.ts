@@ -119,3 +119,41 @@ export function normalizeFenKey(fen: string): string {
   // Ignore halfmove clock and fullmove number so transpositions match cleanly
   return fen.split(' ').slice(0, 4).join(' ');
 }
+
+/**
+ * Fisher-Yates shuffle for Drill / SRS queues.
+ * When there are 2+ items, guarantees the first item is NOT `avoidFirstKey`
+ * (by default, the original index-0 item) so Drills never repeat the exact Lesson #1 order.
+ */
+export function shuffleDrillQueue<T>(
+  items: T[],
+  getKey?: (item: T) => string,
+  avoidFirstKey?: string
+): T[] {
+  const arr = [...items];
+  if (arr.length <= 1) return arr;
+
+  const firstForbidden = avoidFirstKey ?? (getKey ? getKey(arr[0]) : undefined);
+  const originalFirstRef = arr[0];
+
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+
+  const isSameAsForbidden = (item: T) =>
+    getKey ? getKey(item) === firstForbidden : item === originalFirstRef;
+
+  if (isSameAsForbidden(arr[0])) {
+    const candidates: number[] = [];
+    for (let i = 1; i < arr.length; i++) {
+      if (!isSameAsForbidden(arr[i])) candidates.push(i);
+    }
+    if (candidates.length > 0) {
+      const swapIdx = candidates[Math.floor(Math.random() * candidates.length)];
+      [arr[0], arr[swapIdx]] = [arr[swapIdx], arr[0]];
+    }
+  }
+
+  return arr;
+}

@@ -18,7 +18,9 @@ import {
   HelpCircle,
   History,
   Lightbulb,
+  Play,
   RotateCcw,
+  Shuffle,
   SkipForward,
   Sparkles,
   Star,
@@ -44,7 +46,9 @@ import {
   buildMoveTree,
   getAllCourseLines,
   normalizeFenKey,
+  shuffleDrillQueue,
 } from '../utils/moveTree';
+import { buildMistakeAnalysis, MistakeAnalysisResult } from '../utils/mistakeAnalyzer';
 import { getText } from '../utils/i18n';
 import { formatSan, getMoveNumberLabel } from '../utils/notation';
 import { soundEngine } from '../utils/sounds';
@@ -191,6 +195,29 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
   const [flipped, setFlipped] = useState(false);
   const replayTimerRef = useRef<number | null>(null);
 
+  // Automatic Stockfish mistake refutation analysis & interactive board preview
+  const [mistakeLoading, setMistakeLoading] = useState<string | null>(null);
+  const [mistakeAnalysis, setMistakeAnalysis] = useState<MistakeAnalysisResult | null>(null);
+  const [mistakePreviewIdx, setMistakePreviewIdx] = useState<number | null>(null);
+  const mistakeReqRef = useRef(0);
+  const mistakePreviewTimerRef = useRef<number | null>(null);
+
+  const clearMistakeState = useCallback(() => {
+    mistakeReqRef.current++;
+    if (mistakePreviewTimerRef.current) {
+      window.clearTimeout(mistakePreviewTimerRef.current);
+      mistakePreviewTimerRef.current = null;
+    }
+    setMistakeLoading(null);
+    setMistakeAnalysis(null);
+    setMistakePreviewIdx(null);
+  }, []);
+
+  const isPreviewingMistake =
+    mistakePreviewIdx !== null &&
+    mistakeAnalysis !== null &&
+    (mode === 'learn' || mode === 'drill' || mode === 'srs');
+
   // Stockfish state
   const [engineEnabled, setEngineEnabled] = useState(initialMode === 'explorer');
   const [showEngineArrow, setShowEngineArrow] = useState(true);
@@ -328,8 +355,11 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
         ? sparringCursor < sparringHistory.length - 1
         : false;
 
-  // Active FEN across all modes (respects ← / → replay cursor)
+  // Active FEN across all modes (respects mistake refutation preview and ← / → replay cursor)
   const currentFen = useMemo(() => {
+    if (isPreviewingMistake && mistakeAnalysis && mistakePreviewIdx !== null) {
+      return mistakeAnalysis.refutationSteps[mistakePreviewIdx]?.fen ?? lineBoardState.viewFen;
+    }
     if (mode === 'explorer') {
       return explorerHistory[explorerCursor]?.fen ?? START_FEN;
     }
@@ -341,9 +371,24 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
       );
     }
     return lineBoardState.viewFen;
-  }, [mode, explorerHistory, explorerCursor, sparringHistory, sparringCursor, sparringStartFen, lineBoardState.viewFen]);
+  }, [
+    isPreviewingMistake,
+    mistakeAnalysis,
+    mistakePreviewIdx,
+    mode,
+    explorerHistory,
+    explorerCursor,
+    sparringHistory,
+    sparringCursor,
+    sparringStartFen,
+    lineBoardState.viewFen,
+  ]);
 
   const currentLastMove = useMemo(() => {
+    if (isPreviewingMistake && mistakeAnalysis && mistakePreviewIdx !== null) {
+      const st = mistakeAnalysis.refutationSteps[mistakePreviewIdx];
+      return st?.from && st?.to ? { from: st.from, to: st.to } : null;
+    }
     if (mode === 'explorer') {
       const h = explorerHistory[explorerCursor];
       return h?.from && h?.to ? { from: h.from, to: h.to } : null;
@@ -353,18 +398,34 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
       return h?.from && h?.to ? { from: h.from, to: h.to } : null;
     }
     return lineBoardState.viewLastMove;
-  }, [mode, explorerHistory, explorerCursor, sparringHistory, sparringCursor, lineBoardState.viewLastMove]);
+  }, [
+    isPreviewingMistake,
+    mistakeAnalysis,
+    mistakePreviewIdx,
+    mode,
+    explorerHistory,
+    explorerCursor,
+    sparringHistory,
+    sparringCursor,
+    lineBoardState.viewLastMove,
+  ]);
 
-  // Run Stockfish live analysis with a short debounce so rapid ←/→ stepping doesn't churn CPU
+  // Run Stockfish live analysis ONLY when enabled (never clobbering bot sparring or mistake refutation!)
+  const liveAnalysisActiveRef = useRef(false);
   useEffect(() => {
-    if (!engineEnabled || (mode === 'sparring' && botThinking)) {
-      if (!botThinking) {
-        stockfishEngine.stop();
+    const shouldAnalyze = engineEnabled && !(mode === 'sparring' && botThinking) && !mistakeLoading;
+    if (!shouldAnalyze) {
+      if (liveAnalysisActiveRef.current) {
+        liveAnalysisActiveRef.current = false;
+        if (!botThinking && !mistakeLoading) {
+          stockfishEngine.stop();
+        }
       }
       return;
     }
 
     let cancelled = false;
+    liveAnalysisActiveRef.current = true;
     const debounceTimer = window.setTimeout(() => {
       if (cancelled) return;
       stockfishEngine
@@ -380,16 +441,18 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
 
     return () => {
       cancelled = true;
+      liveAnalysisActiveRef.current = false;
       window.clearTimeout(debounceTimer);
       stockfishEngine.stop();
     };
-  }, [engineEnabled, currentFen, settings.engineDepth, settings.engineMultiPv, mode, botThinking]);
+  }, [engineEnabled, currentFen, settings.engineDepth, settings.engineMultiPv, mode, botThinking, mistakeLoading]);
 
   // Immediately free Stockfish WASM worker RAM when leaving the training session
   useEffect(() => {
     return () => {
       stockfishEngine.terminate();
       if (replayTimerRef.current) window.clearTimeout(replayTimerRef.current);
+      if (mistakePreviewTimerRef.current) window.clearTimeout(mistakePreviewTimerRef.current);
     };
   }, []);
 
@@ -397,6 +460,7 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
   const loadQueueIndex = useCallback((nextIdx: number, list: SessionQueueItem[]) => {
     const item = list[nextIdx];
     if (replayTimerRef.current) window.clearTimeout(replayTimerRef.current);
+    clearMistakeState();
     setQueueIdx(nextIdx);
     setPly(0);
     setViewPly(0);
@@ -411,7 +475,83 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
         body: item.line.summary,
       });
     }
-  }, [t.retryPrefix]);
+  }, [t.retryPrefix, clearMistakeState]);
+
+  const startMistakePreview = useCallback(
+    (analysis: MistakeAnalysisResult, targetStep?: number) => {
+      if (mistakePreviewTimerRef.current) {
+        window.clearTimeout(mistakePreviewTimerRef.current);
+        mistakePreviewTimerRef.current = null;
+      }
+      if (typeof targetStep === 'number') {
+        const clamped = Math.max(0, Math.min(analysis.refutationSteps.length - 1, targetStep));
+        setMistakePreviewIdx(clamped);
+        soundEngine.playMove();
+        return;
+      }
+      // Show the wrong move first, then smoothly glide Stockfish's punishment reply!
+      setMistakePreviewIdx(1);
+      soundEngine.playMove();
+      if (analysis.refutationSteps.length > 2) {
+        mistakePreviewTimerRef.current = window.setTimeout(() => {
+          setMistakePreviewIdx(2);
+          soundEngine.playCapture();
+        }, 480);
+      }
+    },
+    []
+  );
+
+  const analyzeWrongMove = useCallback(
+    (
+      beforeFen: string,
+      afterFen: string,
+      wrongMove: { san: string; from: string; to: string; piece: string },
+      expectedSan: string,
+      playerColor: PieceColor
+    ) => {
+      const reqId = ++mistakeReqRef.current;
+      if (mistakePreviewTimerRef.current) {
+        window.clearTimeout(mistakePreviewTimerRef.current);
+        mistakePreviewTimerRef.current = null;
+      }
+      setMistakePreviewIdx(null);
+      setMistakeAnalysis(null);
+      setMistakeLoading(formatSan(wrongMove.san, settings.notation));
+
+      (async () => {
+        try {
+          const afterEval = await stockfishEngine.evaluateOnce(afterFen, { depth: 11 });
+          if (reqId !== mistakeReqRef.current || !afterEval) {
+            if (reqId === mistakeReqRef.current) setMistakeLoading(null);
+            return;
+          }
+          const cachedBefore =
+            evaluation && evaluation.fen === beforeFen && evaluation.lines.length > 0
+              ? evaluation
+              : await stockfishEngine.evaluateOnce(beforeFen, { depth: 10 });
+          if (reqId !== mistakeReqRef.current) return;
+
+          const result = buildMistakeAnalysis({
+            beforeFen,
+            afterFen,
+            wrongMove,
+            expectedSan,
+            playerColor,
+            beforeEval: cachedBefore,
+            afterEval,
+            language: lang,
+            notation: settings.notation,
+          });
+          setMistakeAnalysis(result);
+          setMistakeLoading(null);
+        } catch {
+          if (reqId === mistakeReqRef.current) setMistakeLoading(null);
+        }
+      })();
+    },
+    [evaluation, lang, settings.notation]
+  );
 
   // Initialize coach banner on first load or language change at ply 0
   useEffect(() => {
@@ -570,6 +710,7 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
     if (!played) return false;
 
     if (played.san === expected.san) {
+      clearMistakeState();
       playMoveSound(played);
       setBadge({ square: played.to, kind: 'correct' });
       setHintLevel(0);
@@ -600,6 +741,7 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
     const fenKey = normalizeFenKey(lineBoardState.fen);
     const altMoves = courseRepertoireMap.get(fenKey);
     if (altMoves && altMoves.has(played.san)) {
+      clearMistakeState();
       soundEngine.playMove();
       setBadge({ square: played.to, kind: 'hint' });
       setCoachBanner({
@@ -610,7 +752,7 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
       return false;
     }
 
-    // Wrong move!
+    // Wrong move! Trigger automatic Stockfish refutation analysis
     soundEngine.playWrong();
     setBadge({ square: to, kind: 'wrong' });
     setShakeKey((k) => k + 1);
@@ -632,6 +774,14 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
           ? t.wrongMoveLearnBody(formatSan(expected.san, settings.notation))
           : t.wrongMoveDrillBody,
     });
+
+    analyzeWrongMove(
+      lineBoardState.fen,
+      probe.fen(),
+      { san: played.san, from: played.from, to: played.to, piece: played.piece },
+      expected.san,
+      activeColor
+    );
     return false;
   }, [
     mode,
@@ -652,12 +802,21 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
     finishCurrentLine,
     lineMistakes,
     courseRepertoireMap,
+    clearMistakeState,
+    analyzeWrongMove,
     t,
   ]);
 
   // Unified move navigation controls (← / → / Home / End / Replay last move) across ALL modes!
   const stepBack = useCallback(() => {
     if (replayTimerRef.current) window.clearTimeout(replayTimerRef.current);
+    if (isPreviewingMistake && mistakeAnalysis && mistakePreviewIdx !== null) {
+      if (mistakePreviewIdx > 0) {
+        setMistakePreviewIdx(mistakePreviewIdx - 1);
+        soundEngine.playMove();
+      }
+      return;
+    }
     if (mode === 'explorer') {
       if (explorerCursor > 0) {
         setExplorerCursor((c) => Math.max(0, c - 1));
@@ -677,10 +836,17 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
       setViewPly((v) => Math.max(0, v - 1));
       soundEngine.playMove();
     }
-  }, [mode, explorerCursor, sparringCursor, viewPly]);
+  }, [isPreviewingMistake, mistakeAnalysis, mistakePreviewIdx, mode, explorerCursor, sparringCursor, viewPly]);
 
   const stepForward = useCallback(() => {
     if (replayTimerRef.current) window.clearTimeout(replayTimerRef.current);
+    if (isPreviewingMistake && mistakeAnalysis && mistakePreviewIdx !== null) {
+      if (mistakePreviewIdx < mistakeAnalysis.refutationSteps.length - 1) {
+        setMistakePreviewIdx(mistakePreviewIdx + 1);
+        soundEngine.playMove();
+      }
+      return;
+    }
     if (mode === 'explorer') {
       if (explorerCursor < explorerHistory.length - 1) {
         setExplorerCursor((c) => Math.min(explorerHistory.length - 1, c + 1));
@@ -714,6 +880,9 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
       );
     }
   }, [
+    isPreviewingMistake,
+    mistakeAnalysis,
+    mistakePreviewIdx,
     mode,
     explorerCursor,
     explorerHistory.length,
@@ -729,6 +898,11 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
 
   const jumpStart = useCallback(() => {
     if (replayTimerRef.current) window.clearTimeout(replayTimerRef.current);
+    if (isPreviewingMistake) {
+      setMistakePreviewIdx(0);
+      soundEngine.playMove();
+      return;
+    }
     if (mode === 'explorer') setExplorerCursor(0);
     else if (mode === 'sparring') setSparringCursor(0);
     else {
@@ -736,15 +910,20 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
       setViewPly(0);
     }
     soundEngine.playMove();
-  }, [mode]);
+  }, [isPreviewingMistake, mode]);
 
   const jumpLatest = useCallback(() => {
     if (replayTimerRef.current) window.clearTimeout(replayTimerRef.current);
+    if (isPreviewingMistake) {
+      setMistakePreviewIdx(null);
+      soundEngine.playMove();
+      return;
+    }
     if (mode === 'explorer') setExplorerCursor(explorerHistory.length - 1);
     else if (mode === 'sparring') setSparringCursor(sparringHistory.length - 1);
     else setViewPly(ply);
     soundEngine.playMove();
-  }, [mode, explorerHistory.length, sparringHistory.length, ply]);
+  }, [isPreviewingMistake, mode, explorerHistory.length, sparringHistory.length, ply]);
 
   // Replays the most recent move smoothly (steps back 1 ply, then glides forward!)
   const replayLastMove = useCallback(() => {
@@ -801,6 +980,9 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
       } else if (e.key === 'r' || e.key === 'R') {
         e.preventDefault();
         replayLastMove();
+      } else if (e.key === 'Escape' && isPreviewingMistake) {
+        e.preventDefault();
+        setMistakePreviewIdx(null);
       } else if ((e.key === 'Enter' || e.key === ' ') && lineCompleted) {
         e.preventDefault();
         advanceToNextLine();
@@ -813,6 +995,7 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
   }, [
     sessionFinished,
     lineCompleted,
+    isPreviewingMistake,
     mode,
     stepBack,
     stepForward,
@@ -822,50 +1005,62 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
     advanceToNextLine,
   ]);
 
-  // Bot move trigger for Sparring mode
+  // Bot move trigger for Sparring mode (always cleans up botThinking so it never gets stuck!)
   const sparringLatestFen = sparringHistory[sparringHistory.length - 1]?.fen ?? sparringStartFen;
   useEffect(() => {
-    if (mode !== 'sparring') return;
+    if (mode !== 'sparring') {
+      setBotThinking(false);
+      return;
+    }
     const chess = new Chess(sparringLatestFen);
-    if (chess.isGameOver() || chess.turn() === activeColor) return;
+    if (chess.isGameOver() || chess.turn() === activeColor) {
+      setBotThinking(false);
+      return;
+    }
 
     let cancelled = false;
     setBotThinking(true);
 
     const timer = window.setTimeout(async () => {
-      const uci = await stockfishEngine.getBotMove(sparringLatestFen, {
-        elo: settings.botElo,
-      });
-      if (cancelled) return;
-      setBotThinking(false);
-      if (!uci || uci.length < 4) return;
+      try {
+        const uci = await stockfishEngine.getBotMove(sparringLatestFen, {
+          elo: settings.botElo,
+        });
+        if (cancelled) return;
+        if (!uci || uci.length < 4) return;
 
-      const nextChess = new Chess(sparringLatestFen);
-      const played = nextChess.move({
-        from: uci.slice(0, 2),
-        to: uci.slice(2, 4),
-        promotion: uci.length >= 5 ? uci[4] : undefined,
-      });
-      if (!played) return;
-      playMoveSound(played);
-      setSparringHistory((prev) => {
-        const next = [
-          ...prev,
-          { fen: nextChess.fen(), san: played.san, from: played.from, to: played.to },
-        ];
-        setSparringCursor(next.length - 1);
-        return next;
-      });
-    }, 450);
+        const nextChess = new Chess(sparringLatestFen);
+        const played = nextChess.move({
+          from: uci.slice(0, 2),
+          to: uci.slice(2, 4),
+          promotion: uci.length >= 5 ? uci[4] : undefined,
+        });
+        if (!played) return;
+        playMoveSound(played);
+        setSparringHistory((prev) => {
+          const next = [
+            ...prev,
+            { fen: nextChess.fen(), san: played.san, from: played.from, to: played.to },
+          ];
+          setSparringCursor(next.length - 1);
+          return next;
+        });
+      } finally {
+        if (!cancelled) setBotThinking(false);
+      }
+    }, 350);
 
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
+      setBotThinking(false);
     };
   }, [mode, sparringLatestFen, activeColor, settings.botElo]);
 
   // Launch Explorer preserving the current drill/learn position!
   const enterExplorerFromCurrentPosition = () => {
+    clearMistakeState();
+    setBotThinking(false);
     if ((mode === 'learn' || mode === 'drill' || mode === 'srs') && activeItem && ply > 0) {
       const chess = new Chess(activeItem.line.startFen);
       const hist: Array<{ fen: string; san?: string; from?: string; to?: string; comment?: string }> = [
@@ -893,7 +1088,9 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
 
   // Launch sparring directly from current board position!
   const enterSparringFromCurrentPosition = () => {
-    const startFen = currentFen;
+    const startFen = isPreviewingMistake ? lineBoardState.viewFen : currentFen;
+    clearMistakeState();
+    setBotThinking(false);
     setSparringStartFen(startFen);
     setSparringHistory([{ fen: startFen }]);
     setSparringCursor(0);
@@ -927,8 +1124,16 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
       ? evaluation.bestMoveUci
       : null;
 
-  // Compute arrows to render on board (respecting ←/→ replay inspection)
+  // Compute arrows to render on board (respecting mistake preview and ←/→ replay inspection)
   const boardArrows = useMemo<BoardArrow[]>(() => {
+    if (isPreviewingMistake && mistakeAnalysis && mistakePreviewIdx !== null) {
+      const nextStep = mistakeAnalysis.refutationSteps[mistakePreviewIdx + 1];
+      if (nextStep?.from && nextStep?.to) {
+        return [{ from: nextStep.from, to: nextStep.to, color: 'red' }];
+      }
+      return [];
+    }
+
     const list: BoardArrow[] = [];
 
     if (!isReviewingPast) {
@@ -963,6 +1168,9 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
 
     return list;
   }, [
+    isPreviewingMistake,
+    mistakeAnalysis,
+    mistakePreviewIdx,
     mode,
     isReviewingPast,
     showLearnArrow,
@@ -1099,16 +1307,21 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
               <button
                 type="button"
                 onClick={() => {
+                  const shuffled = shuffleDrillQueue(
+                    initialQueue,
+                    (q) => q.line.id,
+                    initialQueue[0]?.line.id
+                  );
                   setSessionFinished(false);
                   setMode('drill');
                   onSwitchMode('drill');
-                  setQueue(initialQueue);
+                  setQueue(shuffled);
                   setTotalCorrect(0);
                   setTotalMistakes(0);
                   setCombo(0);
                   setMaxCombo(0);
                   setHearts(3);
-                  loadQueueIndex(0, initialQueue);
+                  loadQueueIndex(0, shuffled);
                 }}
                 className="btn-3d px-6 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-extrabold shadow-[0_4px_0_0_#047857] flex items-center gap-2 cursor-pointer"
               >
@@ -1129,15 +1342,19 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
             <button
               type="button"
               onClick={() => {
+                const nextList =
+                  mode === 'drill' || mode === 'srs'
+                    ? shuffleDrillQueue(initialQueue, (q) => q.line.id, queue[0]?.line.id)
+                    : initialQueue;
                 setSessionFinished(false);
-                setQueue(initialQueue);
+                setQueue(nextList);
                 setTotalCorrect(0);
                 setTotalMistakes(0);
                 setCombo(0);
                 setMaxCombo(0);
                 setEarnedXp(0);
                 setHearts(3);
-                loadQueueIndex(0, initialQueue);
+                loadQueueIndex(0, nextList);
               }}
               className="px-5 py-3 rounded-2xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm font-bold border border-white/10 flex items-center gap-2 cursor-pointer"
             >
@@ -1189,6 +1406,25 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
                 <span className="text-[11px] font-mono-chess font-bold text-slate-300">
                   {Math.min(queueIdx + 1, queue.length)}/{queue.length}
                 </span>
+                {(mode === 'drill' || mode === 'srs') && queue.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const reshuffled = shuffleDrillQueue(
+                        initialQueue,
+                        (q) => q.line.id,
+                        activeItem?.line.id
+                      );
+                      setQueue(reshuffled);
+                      loadQueueIndex(0, reshuffled);
+                    }}
+                    title={t.shuffleOrderBtn}
+                    className="px-2 py-0.5 rounded-lg bg-emerald-500/12 hover:bg-emerald-500/22 border border-emerald-400/25 text-emerald-300 text-[10px] font-bold flex items-center gap-1 transition cursor-pointer"
+                  >
+                    <Shuffle className="w-3 h-3" />
+                    <span className="hidden sm:inline">{t.shuffleBadge}</span>
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -1231,6 +1467,8 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
             <button
               type="button"
               onClick={() => {
+                clearMistakeState();
+                setBotThinking(false);
                 setMode('learn');
                 onSwitchMode('learn');
               }}
@@ -1243,9 +1481,20 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
             <button
               type="button"
               onClick={() => {
+                clearMistakeState();
+                setBotThinking(false);
+                setEngineEnabled(false);
+                if (mode !== 'drill' && mode !== 'srs') {
+                  const shuffled = shuffleDrillQueue(
+                    initialQueue,
+                    (q) => q.line.id,
+                    activeItem?.line.id ?? initialQueue[0]?.line.id
+                  );
+                  setQueue(shuffled);
+                  loadQueueIndex(0, shuffled);
+                }
                 setMode('drill');
                 onSwitchMode('drill');
-                setEngineEnabled(false);
               }}
               className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${
                 mode === 'drill' || mode === 'srs'
@@ -1306,7 +1555,7 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
                   {mode === 'sparring'
                     ? `Stockfish Bot (~${settings.botElo} Elo)`
                     : t.opponentLabel(orientation !== 'w')}
-                  {botThinking && (
+                  {mode === 'sparring' && botThinking && (
                     <span className="text-[11px] text-amber-300 animate-pulse">{t.thinking}</span>
                   )}
                 </div>
@@ -1326,12 +1575,26 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
                   orientation={orientation}
                   theme={settings.boardTheme}
                   language={lang}
-                  interactive={!isOutOfHearts && !lineCompleted && !sparringStatus && !isReviewingPast}
+                  interactive={
+                    !isOutOfHearts &&
+                    !lineCompleted &&
+                    !sparringStatus &&
+                    !isReviewingPast &&
+                    !isPreviewingMistake
+                  }
                   allowedColor={mode === 'explorer' ? 'both' : activeColor}
                   lastMove={currentLastMove}
                   arrows={boardArrows}
-                  hintSquare={isReviewingPast ? null : hintSquare}
-                  badge={(mode === 'learn' || mode === 'drill' || mode === 'srs') && !isReviewingPast ? badge : null}
+                  hintSquare={isReviewingPast || isPreviewingMistake ? null : hintSquare}
+                  badge={
+                    isPreviewingMistake && mistakeAnalysis && mistakePreviewIdx === 1
+                      ? { square: mistakeAnalysis.wrongTo, kind: 'wrong' }
+                      : (mode === 'learn' || mode === 'drill' || mode === 'srs') &&
+                          !isReviewingPast &&
+                          !isPreviewingMistake
+                        ? badge
+                        : null
+                  }
                   shakeKey={shakeKey}
                   onMove={handleTrainingMove}
                 />
@@ -1383,20 +1646,23 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
 
                 {/* Tactile ← / → playback toolbar */}
                 {(() => {
-                  const canBack =
-                    mode === 'explorer'
+                  const canBack = isPreviewingMistake
+                    ? (mistakePreviewIdx ?? 0) > 0
+                    : mode === 'explorer'
                       ? explorerCursor > 0
                       : mode === 'sparring'
                         ? sparringCursor > 0
                         : viewPly > 0;
-                  const canForward =
-                    mode === 'explorer'
+                  const canForward = isPreviewingMistake && mistakeAnalysis
+                    ? (mistakePreviewIdx ?? 0) < mistakeAnalysis.refutationSteps.length - 1
+                    : mode === 'explorer'
                       ? explorerCursor < explorerHistory.length - 1
                       : mode === 'sparring'
                         ? sparringCursor < sparringHistory.length - 1
                         : viewPly < ply || (mode === 'learn' && !lineCompleted && lineBoardState.turn === activeColor);
-                  const canReplay =
-                    mode === 'explorer'
+                  const canReplay = isPreviewingMistake
+                    ? false
+                    : mode === 'explorer'
                       ? explorerCursor > 0
                       : mode === 'sparring'
                         ? sparringHistory.length > 1
@@ -1455,8 +1721,28 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
                 })()}
               </div>
 
+              {/* Mistake refutation preview alert banner */}
+              {isPreviewingMistake && mistakeAnalysis && mistakePreviewIdx !== null && (
+                <div className="flex items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-rose-500/18 border border-rose-400/40 text-xs text-rose-100">
+                  <span className="font-semibold">
+                    {t.mistakePreviewBanner(
+                      formatSan(mistakeAnalysis.wrongSan, settings.notation),
+                      mistakePreviewIdx,
+                      mistakeAnalysis.refutationSteps.length - 1
+                    )}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setMistakePreviewIdx(null)}
+                    className="px-2.5 py-1 rounded-lg bg-rose-500 hover:bg-rose-400 text-white font-extrabold text-[11px] shrink-0 transition cursor-pointer"
+                  >
+                    {t.mistakeExitPreviewBtn}
+                  </button>
+                </div>
+              )}
+
               {/* Past move review alert banner when user stepped back with ← */}
-              {isReviewingPast && (
+              {!isPreviewingMistake && isReviewingPast && (
                 <div className="flex items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-sky-500/15 border border-sky-400/35 text-xs text-sky-100">
                   <span className="font-semibold">
                     {mode === 'sparring'
@@ -1528,6 +1814,123 @@ export const TrainingSessionView: React.FC<TrainingSessionViewProps> = ({
                 </div>
 
                 <p className="text-xs text-slate-200 leading-relaxed">{displayBody}</p>
+
+                {/* Automatic Stockfish Mistake Analysis & Refutation Box */}
+                {!isReviewingPast && (mistakeLoading || mistakeAnalysis) && (
+                  <div
+                    data-mistake-analysis="true"
+                    className="rounded-xl bg-slate-950/75 border border-rose-400/30 p-3 space-y-2.5"
+                  >
+                    {mistakeLoading && !mistakeAnalysis ? (
+                      <div className="flex items-center gap-2 text-[11px] text-rose-200">
+                        <Cpu className="w-3.5 h-3.5 text-rose-400 animate-pulse shrink-0" />
+                        <span>{t.mistakeAnalyzing(mistakeLoading)}</span>
+                      </div>
+                    ) : (
+                      mistakeAnalysis && (
+                        <>
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 text-[11px] font-extrabold text-rose-300">
+                              <Cpu className="w-3.5 h-3.5 shrink-0" />
+                              <span>{t.mistakeHeader}</span>
+                            </div>
+                            <span
+                              className={`text-[11px] font-mono-chess font-extrabold px-2 py-0.5 rounded-md ${
+                                mistakeAnalysis.severity === 'blunder'
+                                  ? 'bg-rose-500/25 text-rose-200 border border-rose-400/35'
+                                  : mistakeAnalysis.severity === 'mistake'
+                                    ? 'bg-amber-500/20 text-amber-200 border border-amber-400/30'
+                                    : 'bg-slate-800 text-slate-200 border border-white/10'
+                              }`}
+                            >
+                              {mistakeAnalysis.evalLabel}
+                            </span>
+                          </div>
+
+                          <p className="text-xs text-slate-100 leading-relaxed">
+                            {mistakeAnalysis.reason}
+                          </p>
+
+                          {mistakeAnalysis.refutationSteps.length > 2 && (
+                            <div className="space-y-1.5">
+                              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                {t.mistakeContinuationLabel}
+                              </div>
+                              <div className="flex flex-wrap gap-1">
+                                {mistakeAnalysis.refutationSteps.slice(1).map((step, i) => {
+                                  const stepIdx = i + 1;
+                                  const isSelectedStep = mistakePreviewIdx === stepIdx;
+                                  const isWrong = Boolean(step.isMistake);
+                                  return (
+                                    <button
+                                      key={stepIdx}
+                                      type="button"
+                                      onClick={() => startMistakePreview(mistakeAnalysis, stepIdx)}
+                                      className={`px-2 py-0.5 rounded-md text-[11px] font-mono-chess font-bold transition cursor-pointer ${
+                                        isSelectedStep
+                                          ? 'bg-rose-500 text-white ring-1 ring-rose-300'
+                                          : isWrong
+                                            ? 'bg-rose-500/20 text-rose-300 border border-rose-400/30 hover:bg-rose-500/30'
+                                            : stepIdx === 2
+                                              ? 'bg-amber-500/20 text-amber-200 border border-amber-400/30 hover:bg-amber-500/30'
+                                              : 'bg-slate-800/90 text-slate-200 hover:bg-slate-700'
+                                      }`}
+                                    >
+                                      {isWrong ? '✕ ' : ''}
+                                      {step.san ? formatSan(step.san, settings.notation) : ''}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
+
+                          <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                            {!isPreviewingMistake ? (
+                              <button
+                                type="button"
+                                onClick={() => startMistakePreview(mistakeAnalysis)}
+                                className="px-3 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 border border-rose-400/35 text-[11px] font-extrabold flex items-center gap-1.5 transition cursor-pointer"
+                              >
+                                <Play className="w-3 h-3 fill-current" />
+                                {t.mistakePreviewBtn}
+                              </button>
+                            ) : (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={(mistakePreviewIdx ?? 0) <= 0}
+                                  onClick={stepBack}
+                                  className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 cursor-pointer"
+                                >
+                                  <ChevronLeft className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={
+                                    (mistakePreviewIdx ?? 0) >=
+                                    mistakeAnalysis.refutationSteps.length - 1
+                                  }
+                                  onClick={stepForward}
+                                  className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 cursor-pointer"
+                                >
+                                  <ChevronRight className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setMistakePreviewIdx(null)}
+                                  className="ml-auto px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-extrabold transition cursor-pointer"
+                                >
+                                  {t.mistakeExitPreviewBtn}
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </>
+                      )
+                    )}
+                  </div>
+                )}
 
                 {/* Line completed CTA */}
                 {lineCompleted && !isReviewingPast && (

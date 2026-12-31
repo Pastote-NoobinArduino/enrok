@@ -2,6 +2,16 @@
 
 All notable changes to **Gambitly** are documented in this file.
 
+## [Unreleased]
+
+### Fixed
+- **Sparring vs Stockfish freeze:** Removed the incompatible `setoption name Threads value 1` UCI command that deadlocked `stockfish.js` v10 WASM on startup, added safety timeouts to `waitReady`/`getBotMove`, and prevented live-analysis cleanup from cancelling bot moves.
+- **Persistent `"thinking..."` label:** Scoped the opponent thinking indicator strictly to Sparring mode and ensured `botThinking` always resets when switching modes or finishing/cancelling a bot search.
+
+### Added
+- **Randomized Drill order:** Drill lessons, full-course marathons, and SRS reviews now shuffle variations via Fisher-Yates and guarantee the first lesson variation is never shown first in a Drill (preventing fixed-order pattern memorization), plus a quick **Shuffle order** button in the Drill header.
+- **Automatic Stockfish Mistake Refutation:** Playing a wrong move now triggers a fast Stockfish analysis explaining **why** the move fails (hung piece, tactic/check, forced mate, or evaluation drop) alongside Stockfish's punishing continuation and an interactive **Show refutation on board** preview (`←` / `→` / `Esc`).
+
 ## [1.0.5] - 2026-12-31
 
 ### Performance

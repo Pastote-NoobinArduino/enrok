@@ -54,10 +54,38 @@ function makeCacheKey(fen: string, depth: number, multiPv: number): string {
   return `${normalized}|${depth}|${multiPv}`;
 }
 
+function buildTerminalEvaluation(fen: string, chess: Chess): EngineEvaluation {
+  return {
+    fen,
+    depth: 0,
+    nps: 0,
+    lines: chess.isCheckmate()
+      ? [
+          {
+            multipv: 1,
+            depth: 0,
+            mate: chess.turn() === 'w' ? -1 : 1,
+            pvUci: [],
+            pvSan: ['#'],
+          },
+        ]
+      : [
+          {
+            multipv: 1,
+            depth: 0,
+            scoreCp: 0,
+            pvUci: [],
+            pvSan: ['½-½'],
+          },
+        ],
+    isThinking: false,
+  };
+}
+
 class StockfishController {
   private static readonly IDLE_TERMINATE_MS = 25_000;
   private static readonly EMIT_THROTTLE_MS = 140;
-  private static readonly CACHE_LIMIT = 120;
+  private static readonly CACHE_LIMIT = 150;
 
   private worker: Worker | null = null;
   private isUciReady = false;
@@ -73,6 +101,9 @@ class StockfishController {
   private currentNps = 0;
   private evalListener: EvalListener | null = null;
   private pendingBotResolve: ((uciMove: string | null) => void) | null = null;
+  private pendingBotTimer: ReturnType<typeof setTimeout> | null = null;
+  private pendingOnceResolve: ((ev: EngineEvaluation | null) => void) | null = null;
+  private pendingOnceTimer: ReturnType<typeof setTimeout> | null = null;
   private searchToken = 0;
 
   private lastSkillLevel: number | null = null;
@@ -106,11 +137,35 @@ class StockfishController {
     }
   }
 
+  private clearPendingBot(result: string | null = null): void {
+    if (this.pendingBotTimer !== null) {
+      clearTimeout(this.pendingBotTimer);
+      this.pendingBotTimer = null;
+    }
+    if (this.pendingBotResolve) {
+      const cb = this.pendingBotResolve;
+      this.pendingBotResolve = null;
+      cb(result);
+    }
+  }
+
+  private clearPendingOnce(result: EngineEvaluation | null = null): void {
+    if (this.pendingOnceTimer !== null) {
+      clearTimeout(this.pendingOnceTimer);
+      this.pendingOnceTimer = null;
+    }
+    if (this.pendingOnceResolve) {
+      const cb = this.pendingOnceResolve;
+      this.pendingOnceResolve = null;
+      cb(result);
+    }
+  }
+
   private scheduleIdleTerminate(): void {
     this.clearIdleTimer();
     if (!this.worker) return;
     this.idleTimer = setTimeout(() => {
-      if (!this.isAnalyzing && !this.pendingBotResolve) {
+      if (!this.isAnalyzing && !this.pendingBotResolve && !this.pendingOnceResolve) {
         this.terminate();
       }
     }, StockfishController.IDLE_TERMINATE_MS);
@@ -119,7 +174,6 @@ class StockfishController {
   private cacheGet(key: string): EngineEvaluation | null {
     const hit = this.evalCache.get(key);
     if (!hit) return null;
-    // Refresh LRU order
     this.evalCache.delete(key);
     this.evalCache.set(key, hit);
     return hit;
@@ -186,13 +240,26 @@ class StockfishController {
     return this.initPromise;
   }
 
-  private waitReady(): Promise<void> {
+  private waitReady(timeoutMs = 3500): Promise<void> {
     return new Promise((resolve) => {
       if (!this.worker) {
         resolve();
         return;
       }
-      this.readyResolvers.push(resolve);
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve();
+      };
+      const timer = setTimeout(() => {
+        const idx = this.readyResolvers.indexOf(done);
+        if (idx >= 0) this.readyResolvers.splice(idx, 1);
+        done();
+      }, timeoutMs);
+
+      this.readyResolvers.push(done);
       this.worker.postMessage('isready');
     });
   }
@@ -211,10 +278,9 @@ class StockfishController {
 
   private handleMessage(line: string, onUciOk: () => void) {
     if (line === 'uciok') {
+      // Note: Do NOT send "setoption name Threads value 1" to stockfish.js v10 WASM
+      // because its Threads spin is fixed (min 1 max 1) and setting it deadlocks the worker!
       this.isUciReady = true;
-      // Keep WASM memory & thread footprint minimal
-      this.worker?.postMessage('setoption name Hash value 8');
-      this.worker?.postMessage('setoption name Threads value 1');
       onUciOk();
       return;
     }
@@ -230,9 +296,7 @@ class StockfishController {
       const bestUci = parts[1] && parts[1] !== '(none)' ? parts[1] : null;
 
       if (this.pendingBotResolve) {
-        const cb = this.pendingBotResolve;
-        this.pendingBotResolve = null;
-        cb(bestUci);
+        this.clearPendingBot(bestUci);
         this.scheduleIdleTerminate();
         return;
       }
@@ -244,7 +308,11 @@ class StockfishController {
         if (finalEval.lines.length > 0 && this.activeCacheKey) {
           this.cacheSet(this.activeCacheKey, finalEval);
         }
-        this.evalListener?.(finalEval);
+        if (this.pendingOnceResolve) {
+          this.clearPendingOnce(finalEval);
+        } else {
+          this.evalListener?.(finalEval);
+        }
         this.scheduleIdleTerminate();
       }
       return;
@@ -273,7 +341,6 @@ class StockfishController {
       this.currentDepth = Math.max(this.currentDepth, depth);
       this.currentNps = nps;
 
-      // Reuse already-converted SAN if the PV prefix did not change
       const prev = this.rawLines.get(multipv);
       const reusedSan = prev && prev.pvKey === pvKey ? prev.pvSan : undefined;
 
@@ -287,7 +354,9 @@ class StockfishController {
         pvSan: reusedSan,
       });
 
-      this.scheduleEmit();
+      if (!this.pendingOnceResolve) {
+        this.scheduleEmit();
+      }
     }
   }
 
@@ -336,7 +405,6 @@ class StockfishController {
     const multiPv = Math.max(1, Math.min(3, options.multiPv ?? 2));
     const cacheKey = makeCacheKey(fen, depth, multiPv);
 
-    // Zero-CPU instant return for already-analyzed positions (e.g. stepping ← / →)
     const cached = this.cacheGet(cacheKey);
     if (cached) {
       this.stop();
@@ -344,35 +412,10 @@ class StockfishController {
       return;
     }
 
-    // Check terminal positions BEFORE allocating or waking Stockfish WASM
     const checkChess = new Chess(fen);
     if (checkChess.isGameOver()) {
       this.stop();
-      const terminalEval: EngineEvaluation = {
-        fen,
-        depth: 0,
-        nps: 0,
-        lines: checkChess.isCheckmate()
-          ? [
-              {
-                multipv: 1,
-                depth: 0,
-                mate: checkChess.turn() === 'w' ? -1 : 1,
-                pvUci: [],
-                pvSan: ['#'],
-              },
-            ]
-          : [
-              {
-                multipv: 1,
-                depth: 0,
-                scoreCp: 0,
-                pvUci: [],
-                pvSan: ['½-½'],
-              },
-            ],
-        isThinking: false,
-      };
+      const terminalEval = buildTerminalEvaluation(fen, checkChess);
       this.cacheSet(cacheKey, terminalEval);
       onUpdate(terminalEval);
       return;
@@ -386,11 +429,8 @@ class StockfishController {
     await this.ensureWorker();
     if (!this.worker || token !== this.searchToken) return;
 
-    if (this.pendingBotResolve) {
-      const cb = this.pendingBotResolve;
-      this.pendingBotResolve = null;
-      cb(null);
-    }
+    this.clearPendingBot(null);
+    this.clearPendingOnce(null);
 
     this.isAnalyzing = false;
     this.clearEmitTimer();
@@ -420,6 +460,74 @@ class StockfishController {
     this.worker.postMessage(`go depth ${depth}`);
   }
 
+  /**
+   * Fast one-shot single-PV evaluation (with LRU cache) used to analyze why a wrong move fails
+   * and show Stockfish's punishing continuation.
+   */
+  public async evaluateOnce(
+    fen: string,
+    options: { depth?: number } = {}
+  ): Promise<EngineEvaluation | null> {
+    const depth = Math.max(8, Math.min(16, options.depth ?? 11));
+    const cacheKey = makeCacheKey(fen, depth, 1);
+
+    const cached = this.cacheGet(cacheKey);
+    if (cached) {
+      return { ...cached, fen, isThinking: false };
+    }
+
+    const checkChess = new Chess(fen);
+    if (checkChess.isGameOver()) {
+      const terminalEval = buildTerminalEvaluation(fen, checkChess);
+      this.cacheSet(cacheKey, terminalEval);
+      return terminalEval;
+    }
+
+    const token = ++this.searchToken;
+    await this.ensureWorker();
+    if (!this.worker || token !== this.searchToken) return null;
+
+    this.clearPendingBot(null);
+    this.clearPendingOnce(null);
+
+    this.isAnalyzing = false;
+    this.clearEmitTimer();
+    this.worker.postMessage('stop');
+    await this.waitReady();
+    if (!this.worker || token !== this.searchToken) return null;
+
+    this.activeFen = fen;
+    this.activeCacheKey = cacheKey;
+    this.activeTurn = checkChess.turn();
+    this.rawLines.clear();
+    this.currentDepth = 0;
+    this.currentNps = 0;
+    this.evalListener = null;
+    this.isAnalyzing = true;
+
+    return new Promise<EngineEvaluation | null>((resolve) => {
+      if (!this.worker || token !== this.searchToken) {
+        this.isAnalyzing = false;
+        resolve(null);
+        return;
+      }
+      this.pendingOnceResolve = resolve;
+      this.pendingOnceTimer = setTimeout(() => {
+        if (this.pendingOnceResolve) {
+          const partial = this.buildEvaluation();
+          this.isAnalyzing = false;
+          this.worker?.postMessage('stop');
+          this.clearPendingOnce(partial.lines.length > 0 ? partial : null);
+          this.scheduleIdleTerminate();
+        }
+      }, 4500);
+
+      this.setEngineOptions(20, 1);
+      this.worker.postMessage(`position fen ${fen}`);
+      this.worker.postMessage(`go depth ${depth}`);
+    });
+  }
+
   public async getBotMove(
     fen: string,
     options: { elo?: number; movetimeMs?: number } = {}
@@ -430,6 +538,9 @@ class StockfishController {
     const token = ++this.searchToken;
     await this.ensureWorker();
     if (!this.worker || token !== this.searchToken) return null;
+
+    this.clearPendingOnce(null);
+    this.clearPendingBot(null);
 
     this.isAnalyzing = false;
     this.clearEmitTimer();
@@ -447,6 +558,14 @@ class StockfishController {
         return;
       }
       this.pendingBotResolve = resolve;
+      this.pendingBotTimer = setTimeout(() => {
+        if (this.pendingBotResolve) {
+          this.worker?.postMessage('stop');
+          this.clearPendingBot(null);
+          this.scheduleIdleTerminate();
+        }
+      }, movetime + 4500);
+
       this.setEngineOptions(skill, 1);
       this.worker.postMessage(`position fen ${fen}`);
       this.worker.postMessage(`go movetime ${movetime}`);
@@ -457,11 +576,8 @@ class StockfishController {
     this.searchToken++;
     this.isAnalyzing = false;
     this.clearEmitTimer();
-    if (this.pendingBotResolve) {
-      const cb = this.pendingBotResolve;
-      this.pendingBotResolve = null;
-      cb(null);
-    }
+    this.clearPendingBot(null);
+    this.clearPendingOnce(null);
     if (this.worker) {
       this.worker.postMessage('stop');
       this.scheduleIdleTerminate();
@@ -474,11 +590,8 @@ class StockfishController {
     this.isAnalyzing = false;
     this.clearEmitTimer();
     this.clearIdleTimer();
-    if (this.pendingBotResolve) {
-      const cb = this.pendingBotResolve;
-      this.pendingBotResolve = null;
-      cb(null);
-    }
+    this.clearPendingBot(null);
+    this.clearPendingOnce(null);
     const resolvers = this.readyResolvers.splice(0, this.readyResolvers.length);
     resolvers.forEach((r) => r());
     if (this.worker) {

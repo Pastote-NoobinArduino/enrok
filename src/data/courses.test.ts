@@ -3,7 +3,8 @@ import { Chess } from 'chess.js';
 import { BUILTIN_COURSES } from './courses';
 import { localizeCourse } from '../utils/courseLocalization';
 import { exportCourseToPgn, importPgnToCourse } from '../utils/pgnParser';
-import { buildMoveTree } from '../utils/moveTree';
+import { buildMoveTree, shuffleDrillQueue } from '../utils/moveTree';
+import { buildMistakeAnalysis } from '../utils/mistakeAnalyzer';
 
 describe('Opening courses integrity', () => {
   it('validates every single move in every course line and preview using chess.js', () => {
@@ -104,5 +105,72 @@ describe('Opening courses integrity', () => {
         });
       });
     }
+  });
+
+  it('shuffles drill queues so the original first variation is never first when 2+ lines exist', () => {
+    const sample = [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }];
+    for (let trial = 0; trial < 40; trial++) {
+      const shuffled = shuffleDrillQueue(sample, (x) => x.id);
+      expect(shuffled).toHaveLength(sample.length);
+      expect(shuffled[0].id).not.toBe('a');
+      expect(new Set(shuffled.map((x) => x.id))).toEqual(new Set(['a', 'b', 'c', 'd']));
+    }
+  });
+
+  it('diagnoses hung pieces and builds interactive Stockfish refutation steps on mistakes', () => {
+    const before = new Chess();
+    before.move('e4');
+    before.move('e5');
+    const beforeFen = before.fen();
+    const wrong = before.move('Qh5'); // not hanging yet; let's test hanging queen: 1.e4 e5 2.Qg4?? d5 / or 1.e4 e5 2.Nf3 Nc6 3.Nxe5?? Nxe5
+    expect(wrong).not.toBeNull();
+
+    const pos = new Chess();
+    pos.move('e4');
+    pos.move('e5');
+    pos.move('Nf3');
+    pos.move('Nc6');
+    const posBefore = pos.fen();
+    const blunder = pos.move('Nxe5')!;
+    const posAfter = pos.fen();
+
+    const analysis = buildMistakeAnalysis({
+      beforeFen: posBefore,
+      afterFen: posAfter,
+      wrongMove: { san: blunder.san, from: blunder.from, to: blunder.to, piece: blunder.piece },
+      expectedSan: 'Bc4',
+      playerColor: 'w',
+      beforeEval: {
+        fen: posBefore,
+        depth: 10,
+        nps: 1000,
+        lines: [{ multipv: 1, depth: 10, scoreCp: 30, pvUci: ['f1c4'], pvSan: ['Bc4'] }],
+        isThinking: false,
+      },
+      afterEval: {
+        fen: posAfter,
+        depth: 11,
+        nps: 1000,
+        lines: [
+          {
+            multipv: 1,
+            depth: 11,
+            scoreCp: -320,
+            pvUci: ['c6e5', 'd2d4', 'e5c6'],
+            pvSan: ['Nxe5', 'd4', 'Nc6'],
+          },
+        ],
+        isThinking: false,
+      },
+      language: 'es',
+      notation: 'es',
+    });
+
+    expect(analysis.severity).toBe('blunder');
+    expect(analysis.reason).toContain('caballo');
+    expect(analysis.reason).toContain('e5');
+    expect(analysis.refutationSteps.length).toBeGreaterThanOrEqual(4);
+    expect(analysis.refutationArrow).toEqual({ from: 'c6', to: 'e5' });
+    expect(beforeFen).toBeTruthy();
   });
 });

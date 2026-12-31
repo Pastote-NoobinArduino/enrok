@@ -182,7 +182,16 @@ export const UI_TEXT = {
       wrongMoveLearnBody: (expected: string) =>
         `Sigue la flecha verde: la jugada que aprendemos aquí es ${expected}.`,
       wrongMoveDrillBody:
-        'Inténtalo de nuevo o pulsa "Pista" para iluminar la pieza correcta. También puedes activar Stockfish abajo para ver por qué falla.',
+        'Inténtalo de nuevo o pulsa "Pista" para iluminar la pieza correcta.',
+      mistakeAnalyzing: (san: string) => `Analizando con Stockfish por qué falla ${san}...`,
+      mistakeHeader: '¿Por qué falla esta jugada? (Stockfish)',
+      mistakeContinuationLabel: 'Continuación de Stockfish:',
+      mistakePreviewBtn: 'Ver castigo en el tablero',
+      mistakeExitPreviewBtn: 'Volver e intentar de nuevo',
+      mistakePreviewBanner: (wrongSan: string, step: number, total: number) =>
+        `Viendo castigo tras ${wrongSan} (${step}/${total}) · Usa ← / →`,
+      shuffleOrderBtn: 'Mezclar orden',
+      shuffleBadge: 'Orden aleatorio',
       reviewMoveHeader: (ply: number, isYou: boolean, san: string) =>
         `Jugada ${ply}: ${isYou ? 'Jugaste' : 'El rival jugó'} ${san}`,
       reviewStartPos: 'Posición inicial de la variante',
@@ -489,7 +498,16 @@ export const UI_TEXT = {
       wrongMoveLearnBody: (expected: string) =>
         `Follow the green arrow: the move we are learning here is ${expected}.`,
       wrongMoveDrillBody:
-        'Try again or click "Hint" to highlight the right piece. You can also turn on Stockfish below to see why it fails.',
+        'Try again or click "Hint" to highlight the right piece.',
+      mistakeAnalyzing: (san: string) => `Analyzing with Stockfish why ${san} fails...`,
+      mistakeHeader: 'Why does this move fail? (Stockfish)',
+      mistakeContinuationLabel: 'Stockfish refutation:',
+      mistakePreviewBtn: 'Show refutation on board',
+      mistakeExitPreviewBtn: 'Back & try again',
+      mistakePreviewBanner: (wrongSan: string, step: number, total: number) =>
+        `Inspecting refutation after ${wrongSan} (${step}/${total}) · Use ← / →`,
+      shuffleOrderBtn: 'Shuffle order',
+      shuffleBadge: 'Shuffled order',
       reviewMoveHeader: (ply: number, isYou: boolean, san: string) =>
         `Ply ${ply}: ${isYou ? 'You played' : 'Opponent played'} ${san}`,
       reviewStartPos: 'Starting position',

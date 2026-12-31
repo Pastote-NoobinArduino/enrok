@@ -9,7 +9,7 @@ import {
 } from './types/chess';
 import { localizeCourse } from './utils/courseLocalization';
 import { getText } from './utils/i18n';
-import { getAllCourseLines } from './utils/moveTree';
+import { getAllCourseLines, shuffleDrillQueue } from './utils/moveTree';
 import { soundEngine } from './utils/sounds';
 import {
   applyXpAndStreak,
@@ -157,16 +157,19 @@ export const App: React.FC = () => {
   }, []);
 
   const startLesson = useCallback((course: Course, lesson: Lesson, mode: 'learn' | 'drill') => {
+    const baseQueue = lesson.lines.map((line) => ({
+      courseId: course.id,
+      lessonId: lesson.id,
+      lineId: line.id,
+    }));
+    const queueIds =
+      mode === 'drill' ? shuffleDrillQueue(baseQueue, (q) => q.lineId) : baseQueue;
     setScreen({
       view: 'train',
       courseId: course.id,
       lessonId: lesson.id,
       mode,
-      queueIds: lesson.lines.map((line) => ({
-        courseId: course.id,
-        lessonId: lesson.id,
-        lineId: line.id,
-      })),
+      queueIds,
       sessionKind: 'lesson',
       sessionKey: Date.now(),
     });
@@ -174,15 +177,16 @@ export const App: React.FC = () => {
 
   const startFullCourseDrill = useCallback((course: Course) => {
     const allLines = getAllCourseLines(course);
+    const baseQueue = allLines.map(({ lessonId, line }) => ({
+      courseId: course.id,
+      lessonId,
+      lineId: line.id,
+    }));
     setScreen({
       view: 'train',
       courseId: course.id,
       mode: 'drill',
-      queueIds: allLines.map(({ lessonId, line }) => ({
-        courseId: course.id,
-        lessonId,
-        lineId: line.id,
-      })),
+      queueIds: shuffleDrillQueue(baseQueue, (q) => q.lineId),
       sessionKind: 'marathon',
       sessionKey: Date.now(),
     });
@@ -207,16 +211,17 @@ export const App: React.FC = () => {
   const startSrsReview = useCallback(() => {
     if (dueReviewEntries.length === 0) return;
     const batch = dueReviewEntries.slice(0, 12);
-    const queueIds = batch.map((item) => ({
+    const baseQueue = batch.map((item) => ({
       courseId: item.course.id,
       lessonId: item.lessonId,
       lineId: item.lineId,
     }));
 
-    if (queueIds.length === 0) return;
+    if (baseQueue.length === 0) return;
+    const queueIds = shuffleDrillQueue(baseQueue, (q) => q.lineId);
     setScreen({
       view: 'train',
-      courseId: batch[0].course.id,
+      courseId: queueIds[0].courseId,
       mode: 'srs',
       queueIds,
       sessionKind: 'srs',
